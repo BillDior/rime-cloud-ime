@@ -1,0 +1,6 @@
+# encoding: utf-8
+# 雾凇全拼补丁：统一挂载共享词库 my_rime_ice，保证与双拼/17键共享用户词库与自维护词库。
+# 若需启用万象语法模型（wanxiang-lts-zh-hans.gram），执行 build_bundle.py 时会自动引入 octagram。
+patch:
+  "translator/dictionary": my_rime_ice
+  "translator/prism": rime_ice

@@ -1,0 +1,2223 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index d712604..95003a7 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -7,11 +7,7 @@
+ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+ 
+ plugins {
+-    id("com.osfans.trime.app-convention")
+-    id("com.osfans.trime.native-app-convention")
+-    id("com.osfans.trime.data-checksums")
+-    id("com.osfans.trime.native-cache-hash")
+-    id("com.osfans.trime.opencc-data")
++    alias(libs.plugins.android.application)
+     alias(libs.plugins.aboutlibraries)
+     alias(libs.plugins.kotlin.android)
+     alias(libs.plugins.kotlin.serialization)
+@@ -19,24 +15,29 @@ plugins {
+     alias(libs.plugins.ksp)
+ }
+ 
++val buildVersionName = "3.3.13-zrm17"
+ android {
++    packaging.jniLibs.useLegacyPackaging = true
+     namespace = "com.osfans.trime"
+-    compileSdk = 35
++    compileSdk = 36
+     buildToolsVersion = "35.0.0"
+ 
+     defaultConfig {
+         applicationId = "com.osfans.trime.bibi"
+         minSdk = 21
+         targetSdk = 35
+-        versionCode = 20260901
+-        versionName = "3.3.12"
++        testInstrumentationRunner = "com.osfans.trime.VoicePreviewSmoke"
++        versionCode = 20261230
++        versionName = "3.3.13-zrm17.13"
+ 
+         multiDexEnabled = true
+-        buildConfigField("String", "BUILDER", "\"${project.builder}\"")
+-        buildConfigField("long", "BUILD_TIMESTAMP", project.buildTimestamp)
+-        buildConfigField("String", "BUILD_COMMIT_HASH", "\"${project.buildCommitHash}\"")
+-        buildConfigField("String", "BUILD_GIT_REPO", "\"${project.buildGitRepo}\"")
+-        buildConfigField("String", "BUILD_VERSION_NAME", "\"${project.buildVersionName}\"")
++        buildConfigField("String", "BUILDER", "\"ZRM17\"")
++        buildConfigField("String", "BUILD_COMMIT_HASH", "\"378cd8d\"")
++        buildConfigField("String", "BUILD_GIT_REPO", "\"https://github.com/BryceWG/trime-bibi-keyboard\"")
++        buildConfigField("String", "BUILD_VERSION_NAME", "\"3.3.13-zrm17\"")
++        buildConfigField("String", "LIBRIME_VERSION", "\"BiBi 3.3.13\"")
++        buildConfigField("String", "OPENCC_VERSION", "\"BiBi 3.3.13\"")
++        buildConfigField("long", "BUILD_TIMESTAMP", "0L")
+     }
+ 
+     base {
+@@ -52,22 +53,13 @@ android {
+                 getDefaultProguardFile("proguard-android-optimize.txt"),
+                 "proguard-rules.pro",
+             )
+-            signingConfig =
+-                project.signKeyFile?.let {
+-                    signingConfigs.create("release") {
+-                        storeFile = it
+-                        storePassword = project.signKeyStorePwd
+-                        keyAlias = project.signKeyAlias
+-                        keyPassword = project.signKeyPwd
+-                    }
+-                }
+-
+             resValue("string", "trime_app_name", "@string/app_name_release")
+         }
+         debug {
+-            applicationIdSuffix = ".debug"
++            applicationIdSuffix = ".zrm17"
++            isDebuggable = false
+ 
+-            resValue("string", "trime_app_name", "@string/app_name_debug")
++            resValue("string", "trime_app_name", "@string/app_name_zrm17")
+         }
+         all {
+             // remove META-INF/version-control-info.textproto
+diff --git a/app/src/androidTest/java/com/osfans/trime/SpeechProbeSmoke.kt b/app/src/androidTest/java/com/osfans/trime/SpeechProbeSmoke.kt
+new file mode 100644
+index 0000000..13d1c6e
+--- /dev/null
++++ b/app/src/androidTest/java/com/osfans/trime/SpeechProbeSmoke.kt
+@@ -0,0 +1,57 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++package com.osfans.trime
++
++import android.os.Binder
++import android.os.IBinder
++import android.os.Parcel
++import com.osfans.trime.link.SpeechProbe
++import kotlinx.coroutines.runBlocking
++
++object SpeechProbeSmoke {
++    @JvmStatic
++    fun run() = runBlocking {
++        var callback: IBinder? = null
++        var bytes = 0
++        fun emit(offset: Int, text: String) {
++            val payload = Parcel.obtain()
++            val reply = Parcel.obtain()
++            try {
++                payload.writeInterfaceToken("com.brycewg.asrkb.aidl.ISpeechCallback")
++                payload.writeInt(23)
++                payload.writeString(text)
++                callback!!.transact(IBinder.FIRST_CALL_TRANSACTION + offset, payload, reply, 0)
++                reply.readException()
++            } finally {
++                payload.recycle()
++                reply.recycle()
++            }
++        }
++        val service = object : Binder() {
++            override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
++                data.enforceInterface("com.brycewg.asrkb.aidl.IExternalSpeechService")
++                reply!!.writeNoException()
++                when (code - IBinder.FIRST_CALL_TRANSACTION) {
++                    6 -> {
++                        check(data.readInt() == 0)
++                        callback = data.readStrongBinder()
++                        reply.writeInt(23)
++                    }
++                    7 -> {
++                        check(data.readInt() == 23)
++                        bytes += data.createByteArray()!!.size
++                        check(data.readInt() == 16000 && data.readInt() == 1)
++                        emit(1, "实时")
++                    }
++                    8 -> {
++                        check(data.readInt() == 23)
++                        emit(2, "实时输入")
++                    }
++                    else -> error("unexpected transaction")
++                }
++                return true
++            }
++        }
++        val result = SpeechProbe.run(service, ByteArray(3500))
++        check(bytes == 3500 && result.text == "实时输入" && result.firstMs != null && result.finalMs >= 0)
++    }
++}
+diff --git a/app/src/androidTest/java/com/osfans/trime/TypingSmoke.kt b/app/src/androidTest/java/com/osfans/trime/TypingSmoke.kt
+new file mode 100644
+index 0000000..e41cbf5
+--- /dev/null
++++ b/app/src/androidTest/java/com/osfans/trime/TypingSmoke.kt
+@@ -0,0 +1,100 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++package com.osfans.trime
++
++import android.content.Context
++import android.os.SystemClock
++import android.view.InputDevice
++import android.view.MotionEvent
++import android.view.View
++import android.widget.FrameLayout
++import com.osfans.trime.ime.keyboard.GestureFrame
++import com.osfans.trime.ime.keyboard.KeyBehavior
++
++/** Exercise Android's real pointer splitting, including repeated presses on the same child. */
++object TypingSmoke {
++    @JvmStatic
++    fun run(context: Context) {
++        val actual = StringBuilder()
++        val keys = "ywhv"
++        val sequence = GestureFrame.TypingSequence()
++        val row = FrameLayout(context)
++        row.isMotionEventSplittingEnabled = true
++        keys.forEachIndexed { index, letter ->
++            val key = GestureFrame(context).apply {
++                typingSequence = sequence
++                isTypingKey = true
++                onRelease = { behavior, _ ->
++                    actual.append(if (behavior == KeyBehavior.CLICK) letter else '>')
++                }
++            }
++            row.addView(key, FrameLayout.LayoutParams(120, 100).apply { leftMargin = index * 120 })
++        }
++        fun size(n: Int) = View.MeasureSpec.makeMeasureSpec(n, View.MeasureSpec.EXACTLY)
++        row.measure(size(480), size(100))
++        row.layout(0, 0, 480, 100)
++        val pointers = linkedMapOf<Int, Float>()
++        var down = 0L
++        fun send(action: Int, id: Int) {
++            if (action == MotionEvent.ACTION_DOWN) down = SystemClock.uptimeMillis()
++            val ids = pointers.keys.toList()
++            val props = Array(ids.size) { i -> MotionEvent.PointerProperties().apply {
++                this.id = ids[i]
++                toolType = MotionEvent.TOOL_TYPE_FINGER
++            } }
++            val coords = Array(ids.size) { i -> MotionEvent.PointerCoords().apply {
++                x = pointers.getValue(ids[i])
++                y = 50f
++                pressure = 1f
++                size = 1f
++            } }
++            val masked = if (action == MotionEvent.ACTION_POINTER_DOWN || action == MotionEvent.ACTION_POINTER_UP)
++                action or (ids.indexOf(id) shl MotionEvent.ACTION_POINTER_INDEX_SHIFT) else action
++            val ev = MotionEvent.obtain(down, SystemClock.uptimeMillis(), masked, ids.size, props,
++                coords, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
++            try { row.dispatchTouchEvent(ev) } finally { ev.recycle() }
++        }
++        fun press(id: Int, c: Char) {
++            pointers[id] = keys.indexOf(c) * 120f + 50f + id
++            send(if (pointers.size == 1) MotionEvent.ACTION_DOWN else MotionEvent.ACTION_POINTER_DOWN, id)
++        }
++        fun lift(id: Int) {
++            send(if (pointers.size == 1) MotionEvent.ACTION_UP else MotionEvent.ACTION_POINTER_UP, id)
++            pointers.remove(id)
++        }
++        fun expect(s: String) {
++            check(actual.toString() == s) { "expected $s got $actual" }
++            actual.clear()
++        }
++        // Hold the first finger while the other types, including the same key.
++        for (first in keys) for (second in keys) for (reverse in listOf(true, false)) {
++            press(4, first)
++            press(1, second)
++            check(actual.toString() == first.toString()) { "old key not resolved on new down" }
++            lift(if (reverse) 1 else 4)
++            lift(if (reverse) 4 else 1)
++            expect("$first$second")
++        }
++        repeat(20) {
++            press(0, 'y'); press(1, 'w'); lift(0); press(0, 'h')
++            lift(1); press(1, 'v'); lift(0); lift(1)
++            expect("ywhv")
++        }
++        press(0, 'y')
++        for (c in "whvyyyy") { press(1, c); lift(1) }
++        lift(0)
++        expect("ywhvyyyy")
++        press(0, 'w'); press(2, 'h'); press(4, 'w')
++        lift(2); lift(4); lift(0)
++        expect("whw")
++        press(0, 'y'); press(1, 'w')
++        pointers[0] = 800f
++        send(MotionEvent.ACTION_MOVE, 0)
++        send(MotionEvent.ACTION_CANCEL, 0)
++        pointers.clear()
++        press(0, 'v'); lift(0)
++        expect("yv")
++        press(0, 'y'); pointers[0] = 800f; send(MotionEvent.ACTION_MOVE, 0)
++        press(1, 'w'); lift(0); lift(1)
++        expect(">w")
++    }
++}
+diff --git a/app/src/androidTest/java/com/osfans/trime/VoicePreviewSmoke.java b/app/src/androidTest/java/com/osfans/trime/VoicePreviewSmoke.java
+new file mode 100644
+index 0000000..514403f
+--- /dev/null
++++ b/app/src/androidTest/java/com/osfans/trime/VoicePreviewSmoke.java
+@@ -0,0 +1,72 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++package com.osfans.trime;
++
++import android.app.Activity;
++import android.app.Instrumentation;
++import android.os.Bundle;
++import android.view.inputmethod.EditorInfo;
++import android.view.inputmethod.InputConnection;
++import android.widget.EditText;
++import com.osfans.trime.link.VoiceInputDraft;
++import kotlin.Unit;
++
++public final class VoicePreviewSmoke extends Instrumentation {
++    @Override public void onCreate(Bundle args) { super.onCreate(args); start(); }
++
++    private void checkEditor() {
++        EditText field = new EditText(getTargetContext());
++        field.setText("已有内容");
++        field.setSelection(4);
++        InputConnection ic = field.onCreateInputConnection(new EditorInfo());
++        VoiceInputDraft draft = new VoiceInputDraft(ic, true);
++        draft.update(ic, "请在安卓");
++        draft.update(ic, "请在 Android 上");
++        if (!field.getText().toString().equals("已有内容请在 Android 上")) throw new AssertionError("partial");
++        if (!draft.finish(ic, "请在 Android 上打开 Wi-Fi", text -> {
++            ic.commitText(text, 1);
++            return Unit.INSTANCE;
++        })) throw new AssertionError("final");
++        if (draft.finish(ic, "重复", text -> { throw new AssertionError("duplicate"); })) throw new AssertionError();
++        String finalText = field.getText().toString();
++        if (!finalText.equals("已有内容请在 Android 上打开 Wi-Fi")) throw new AssertionError("replacement");
++        draft = new VoiceInputDraft(ic, true);
++        draft.update(ic, "撤销");
++        draft.cancel();
++        if (!field.getText().toString().equals(finalText)) throw new AssertionError("cancel");
++        draft = new VoiceInputDraft(ic, true);
++        draft.update(ic, "原输入框");
++        if (draft.finish(null, "其他输入框", text -> { throw new AssertionError("target"); })) throw new AssertionError();
++        if (!field.getText().toString().equals(finalText)) throw new AssertionError("stale");
++        field.setSelection(0, 2);
++        draft = new VoiceInputDraft(ic, true);
++        draft.update(ic, "选区不可删除");
++        draft.cancel();
++        if (!field.getText().toString().equals(finalText)) throw new AssertionError("selection");
++    }
++
++    @Override public void onStart() {
++        Bundle result = new Bundle();
++        runOnMainSync(() -> {
++            try {
++                com.osfans.trime.worker.HubProfile.Companion.parse("https://example.com:18780/");
++                for (String invalid : new String[]{"http://example.com", "https://a@b", "https://example.com/q",
++                        "https://a:99999", "https://a?secret", "https://a#x", "https://a:0", "https://a\\\\b", ""}) {
++                    boolean rejected = false;
++                    try { com.osfans.trime.worker.HubProfile.Companion.parse(invalid); }
++                    catch (Exception expected) { rejected = true; }
++                    if (!rejected) throw new AssertionError("Invalid origin accepted");
++                }
++                checkEditor(); TypingSmoke.run(getTargetContext()); }
++            catch (Throwable t) { result.putString("error", t.toString()); }
++        });
++        if (!result.containsKey("error")) {
++            try { SpeechProbeSmoke.run(); }
++            catch (Throwable t) { result.putString("error", t.toString()); }
++        }
++        if (result.containsKey("error")) finish(Activity.RESULT_CANCELED, result);
++        else {
++            result.putString("result", "PASS endpoint validation, multi-touch ordering, same key, cancel, swipe, inline speech and PCM callbacks");
++            finish(Activity.RESULT_OK, result);
++        }
++    }
++}
+diff --git a/app/src/androidTest/res/values/zrm17.xml b/app/src/androidTest/res/values/zrm17.xml
+new file mode 100644
+index 0000000..7c27b9e
+--- /dev/null
++++ b/app/src/androidTest/res/values/zrm17.xml
+@@ -0,0 +1,3 @@
++<resources>
++    <string name="app_name_zrm17">ZRM17 preview test</string>
++</resources>
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index 5becadf..29a88c4 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -7,12 +7,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
+ -->
+ 
+ <manifest xmlns:android="http://schemas.android.com/apk/res/android">
++    <uses-permission android:name="android.permission.INTERNET" />
+     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+     <uses-permission android:name="android.permission.VIBRATE" />
+     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+-    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+-    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+-    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+     <!-- 权限：访问说点啥外部语音服务（AIDL）（若目标包声明则需请求） -->
+     <uses-permission android:name="com.brycewg.asrkb.EXTERNAL_SPEECH" />
+@@ -96,6 +94,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
+             android:name=".link.MicPermissionActivity"
+             android:exported="false" />
+ 
++        <activity
++            android:name=".link.SpeechBenchmarkActivity"
++            android:exported="false"
++            android:label="语音测速" />
++
+         <!-- Using an activity alias to disable/enable the app icon in the launcher -->
+         <activity-alias
+             android:name="${applicationId}.MainLauncherAlias"
+diff --git a/app/src/main/java/com/osfans/trime/core/Rime.kt b/app/src/main/java/com/osfans/trime/core/Rime.kt
+index b5b8767..5be8741 100644
+--- a/app/src/main/java/com/osfans/trime/core/Rime.kt
++++ b/app/src/main/java/com/osfans/trime/core/Rime.kt
+@@ -236,22 +236,26 @@ class Rime :
+             }
+         }
+ 
+-    private fun emitResponse(
+-        commit: (() -> CommitProto) = { getRimeCommit() },
+-    ) {
+-        handleRimeMessage(4, arrayOf(commit.invoke()))
+-        val context = getRimeContext()
+-        handlePreedit(context.composition)
+-        if (context.composition.length <= 0 && lastAsciiTipsText != asciiTipsText) {
++    // The BiBi 3.3.13 release library uses the unified Trime v3.3.13 JNI response.
++    private fun emitResponse(commit: (() -> CommitProto)? = null) {
++        val response = getRimeResponse(getRimeOption("paging_mode"))
++        handleRimeMessage(4, arrayOf(commit?.invoke() ?: response.commit))
++        handlePreedit(response.composition)
++        if (response.composition.length <= 0 && lastAsciiTipsText != asciiTipsText) {
+             showAsciiSwitchTips()
+         }
+-        if (getRimeOption("paging_mode")) {
+-            handleRimeMessage(7, arrayOf(context.menu))
+-        } else {
+-            val bulk = getRimeBulkCandidates()
+-            handleRimeMessage(9, bulk)
++        when (val c = response.candidates) {
++            is Candidates.Bulk -> handleRimeMessage(9, arrayOf(c.total, c.highlighted, c.candidates))
++            is Candidates.Paged -> handleRimeMessage(7, arrayOf(MenuProto(
++                pageSize = c.candidates.size,
++                pageNumber = if (c.hasPrevPage) 1 else 0,
++                isLastPage = !c.hasNextPage,
++                highlightedCandidateIndex = c.highlighted,
++                candidates = c.candidates,
++                selectLabels = c.candidates.map { it.label }.toTypedArray(),
++            )))
+         }
+-        handleRimeMessage(8, arrayOf(getRimeStatus()))
++        handleRimeMessage(8, arrayOf(response.status))
+     }
+ 
+     private fun handlePreedit(composition: CompositionProto) {
+@@ -377,6 +381,8 @@ class Rime :
+     }
+ 
+     companion object {
++        @Volatile var maintenanceActive = false
++            private set
+         private val messageFlow_ =
+             MutableSharedFlow<RimeMessage<*>>(
+                 extraBufferCapacity = 15,
+@@ -493,7 +499,7 @@ class Rime :
+         ): Array<CandidateProto>
+ 
+         @JvmStatic
+-        external fun getRimeBulkCandidates(): Array<Any>
++        external fun getRimeResponse(pagingMode: Boolean): RimeResponse
+ 
+         @JvmStatic
+         fun handleRimeMessage(
+@@ -501,6 +507,9 @@ class Rime :
+             params: Array<Any>,
+         ) {
+             val message = RimeMessage.nativeCreate(type, params)
++            if (message is RimeMessage.DeployMessage) {
++                maintenanceActive = message.data == RimeMessage.DeployMessage.State.Start
++            }
+             Timber.d("Handling $message")
+             rimeMessageHandlers.forEach { it.invoke(message) }
+             messageFlow_.tryEmit(message)
+diff --git a/app/src/main/java/com/osfans/trime/core/RimeProto.kt b/app/src/main/java/com/osfans/trime/core/RimeProto.kt
+index a692403..c08b70d 100644
+--- a/app/src/main/java/com/osfans/trime/core/RimeProto.kt
++++ b/app/src/main/java/com/osfans/trime/core/RimeProto.kt
+@@ -76,7 +76,6 @@ data class MenuProto(
+ 
+ data class ContextProto(
+     val composition: CompositionProto = CompositionProto(),
+-    val menu: MenuProto = MenuProto(),
+     val input: String = "",
+     val caretPos: Int = 0,
+ )
+@@ -92,3 +91,27 @@ data class StatusProto(
+     val isTraditional: Boolean = false,
+     val isAsciiPunct: Boolean = true,
+ )
++
++// JNI declarations from the Trime v3.3.13 response API.
++sealed interface Candidates {
++    class Paged(
++        val hasPrevPage: Boolean,
++        val hasNextPage: Boolean,
++        val isHorizontalLayout: Boolean,
++        val highlighted: Int,
++        val candidates: Array<CandidateProto>,
++    ) : Candidates
++
++    class Bulk(
++        val total: Int,
++        val highlighted: Int,
++        val candidates: Array<CandidateProto>,
++    ) : Candidates
++}
++
++class RimeResponse(
++    val commit: CommitProto,
++    val composition: CompositionProto,
++    val candidates: Candidates,
++    val status: StatusProto,
++)
+diff --git a/app/src/main/java/com/osfans/trime/data/base/DataManager.kt b/app/src/main/java/com/osfans/trime/data/base/DataManager.kt
+index 7f11361..eeb8295 100644
+--- a/app/src/main/java/com/osfans/trime/data/base/DataManager.kt
++++ b/app/src/main/java/com/osfans/trime/data/base/DataManager.kt
+@@ -6,7 +6,6 @@ package com.osfans.trime.data.base
+ 
+ import android.content.res.AssetManager
+ import android.os.Build
+-import android.os.Environment
+ import com.osfans.trime.data.prefs.AppPrefs
+ import com.osfans.trime.util.FileUtils
+ import com.osfans.trime.util.ResourceUtils
+@@ -22,12 +21,6 @@ object DataManager {
+ 
+     private const val DATA_CHECKSUMS_NAME = "checksums.json"
+ 
+-    private const val SCHEMA_LIST_CUSTOM_PATCH = """
+-      patch:
+-        schema_list:
+-          - schema: luna_pinyin
+-          - schema: luna_pinyin_simp
+-    """
+ 
+     private val lock = ReentrantLock()
+ 
+@@ -52,7 +45,7 @@ object DataManager {
+ 
+     private val prefs by lazy { AppPrefs.defaultInstance() }
+ 
+-    val defaultDataDir = File(Environment.getExternalStorageDirectory(), "rime")
++    val defaultDataDir = File(appContext.getExternalFilesDir(null) ?: appContext.filesDir, "rime")
+ 
+     val sharedDataDir = File(appContext.getExternalFilesDir(null), "shared").also { it.mkdirs() }
+ 
+@@ -105,11 +98,15 @@ object DataManager {
+ 
+         ResourceUtils.copyFile(DATA_CHECKSUMS_NAME, dataDir.resolve(DATA_CHECKSUMS_NAME).absolutePath)
+ 
++        // The upstream lunar translator opens its database relative to the user directory.
++        val lunar = userDataDir.resolve("lua/lunar.db")
++        if (!lunar.exists()) {
++            lunar.parentFile?.mkdirs()
++            ResourceUtils.copyFile("shared/lua/lunar.db", lunar.absolutePath).getOrThrow()
++        }
+         val custom = userDataDir.resolve(DEFAULT_CUSTOM_FILE_NAME)
+         if (!custom.exists()) {
+-            if (custom.createNewFile()) {
+-                custom.writeText(SCHEMA_LIST_CUSTOM_PATCH.trimIndent())
+-            }
++            ResourceUtils.copyFile("zrm17/$DEFAULT_CUSTOM_FILE_NAME", custom.absolutePath).getOrThrow()
+         }
+ 
+         Timber.d("Synced!")
+diff --git a/app/src/main/java/com/osfans/trime/data/prefs/AppPrefs.kt b/app/src/main/java/com/osfans/trime/data/prefs/AppPrefs.kt
+index a4f8641..82a1034 100644
+--- a/app/src/main/java/com/osfans/trime/data/prefs/AppPrefs.kt
++++ b/app/src/main/java/com/osfans/trime/data/prefs/AppPrefs.kt
+@@ -109,7 +109,7 @@ class AppPrefs(
+         val asrkbAidlVoiceInputEnabled = switch(
+             R.string.asrkb_aidl_voice_input,
+             ASRKB_AIDL_VOICE_INPUT,
+-            false,
++            true,
+             R.string.asrkb_aidl_voice_input_summary,
+         )
+         val asrkbDuckMediaOnRecordEnabled = switch(
+@@ -195,11 +195,11 @@ class AppPrefs(
+             ALWAYS(R.string.always),
+         }
+ 
+-        val landscapeMode = enum(R.string.enable_landscape_mode, LANDSCAPE_MODE, LandscapeMode.NEVER)
++        val landscapeMode = enum(R.string.enable_landscape_mode, LANDSCAPE_MODE, LandscapeMode.WIDE)
+         val splitSpacePercent = int(
+             R.string.split_space_percent,
+             SPLIT_SPACE_PERCENT,
+-            100,
++            0,
+             0,
+             200,
+             "%",
+@@ -270,7 +270,7 @@ class AppPrefs(
+         val swipeTravel = int(
+             R.string.key_swipe_travel,
+             SWIPE_TRAVEL,
+-            60,
++            (80 * appContext.resources.displayMetrics.density).toInt().coerceIn(100, 320),
+             0,
+             400,
+             "dp",
+@@ -355,7 +355,7 @@ class AppPrefs(
+             },
+         )
+ 
+-        val hookCtrlA = switch(R.string.hook_ctrl_a, HOOK_CTRL_A, false)
++        val hookCtrlA = switch(R.string.hook_ctrl_a, HOOK_CTRL_A, true)
+         val hookCtrlCV = switch(R.string.hook_ctrl_cv, HOOK_CTRL_CV, false)
+         val hookCtrlLR = switch(R.string.hook_ctrl_lr, HOOK_CTRL_LR, false)
+         val hookCtrlZY = switch(R.string.hook_ctrl_zy, HOOK_CTRL_ZY, false)
+diff --git a/app/src/main/java/com/osfans/trime/data/theme/ThemePrefs.kt b/app/src/main/java/com/osfans/trime/data/theme/ThemePrefs.kt
+index f14bca5..cb764b5 100644
+--- a/app/src/main/java/com/osfans/trime/data/theme/ThemePrefs.kt
++++ b/app/src/main/java/com/osfans/trime/data/theme/ThemePrefs.kt
+@@ -19,7 +19,7 @@ class ThemePrefs(
+         string(
+             R.string.selected_theme,
+             SELECTED_THEME,
+-            "trime",
++            "zrm17.trime",
+             R.string.selected_theme_summary,
+         )
+ 
+diff --git a/app/src/main/java/com/osfans/trime/ime/candidates/compact/CompactCandidateDelegate.kt b/app/src/main/java/com/osfans/trime/ime/candidates/compact/CompactCandidateDelegate.kt
+index dd4bdbf..a85e4b9 100644
+--- a/app/src/main/java/com/osfans/trime/ime/candidates/compact/CompactCandidateDelegate.kt
++++ b/app/src/main/java/com/osfans/trime/ime/candidates/compact/CompactCandidateDelegate.kt
+@@ -7,22 +7,17 @@ package com.osfans.trime.ime.candidates.compact
+ 
+ import android.content.Context
+ import android.content.res.Configuration
+-import android.graphics.drawable.ShapeDrawable
+-import android.graphics.drawable.shapes.RectShape
+-import androidx.core.view.updateLayoutParams
++import androidx.recyclerview.widget.LinearLayoutManager
+ import androidx.recyclerview.widget.RecyclerView
+-import com.google.android.flexbox.FlexboxLayoutManager
+ import com.osfans.trime.R
+ import com.osfans.trime.core.RimeMessage
+ import com.osfans.trime.daemon.RimeSession
+ import com.osfans.trime.daemon.launchOnReady
+ import com.osfans.trime.data.prefs.AppPrefs
+-import com.osfans.trime.data.theme.ColorManager
+ import com.osfans.trime.data.theme.Theme
+ import com.osfans.trime.ime.bar.InputBarDelegate
+ import com.osfans.trime.ime.bar.UnrollButtonStateMachine
+ import com.osfans.trime.ime.broadcast.InputBroadcastReceiver
+-import com.osfans.trime.ime.candidates.unrolled.decoration.FlexboxVerticalDecoration
+ import com.osfans.trime.ime.core.InputView
+ import com.osfans.trime.ime.core.TrimeInputMethodService
+ import com.osfans.trime.ime.dependency.InputDependencyManager
+@@ -30,9 +25,9 @@ import kotlinx.coroutines.channels.BufferOverflow
+ import kotlinx.coroutines.flow.MutableSharedFlow
+ import kotlinx.coroutines.flow.asSharedFlow
+ import org.kodein.di.instance
+-import splitties.dimensions.dp
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.withContext
+ import splitties.views.dsl.recyclerview.recyclerView
+-import kotlin.math.max
+ 
+ class CompactCandidateDelegate : InputBroadcastReceiver {
+     private val di = InputDependencyManager.getInstance().di
+@@ -55,17 +50,8 @@ class CompactCandidateDelegate : InputBroadcastReceiver {
+         }
+     }
+ 
+-    private var layoutMinWidth = 0
+-    private var layoutFlexGrow = 0f
+-
+-    /**
+-     * (for [CompactCandidateMode.AUTO_FILL] only)
+-     * Second layout pass is needed when:
+-     * [^1] total candidates count < maxSpanCount && [^2] RecyclerView cannot display all of them
+-     * In that case, displayed candidates should be stretched evenly (by setting flexGrow to 1.0f).
+-     */
+-    private var secondLayoutPassNeeded = false
+-    private var secondLayoutPassDone = false
++    private var revision = 0
++    private var loading = false
+ 
+     private val _unrolledCandidateOffset =
+         MutableSharedFlow<Int>(
+@@ -101,100 +87,65 @@ class CompactCandidateDelegate : InputBroadcastReceiver {
+         }
+     }
+ 
+-    fun updateLayoutParams(minWidth: Int, flexGrow: Float) {
+-        layoutMinWidth = minWidth
+-        layoutFlexGrow = flexGrow
+-    }
+-
+-    val layoutManager by lazy {
+-        object : FlexboxLayoutManager(context) {
+-            override fun canScrollHorizontally(): Boolean = false
+-
+-            override fun canScrollVertically(): Boolean = false
+-
++    private val stripLayout by lazy {
++        object : LinearLayoutManager(context, RecyclerView.HORIZONTAL, false) {
+             override fun onLayoutCompleted(state: RecyclerView.State?) {
+                 super.onLayoutCompleted(state)
+-                val cnt = this.childCount
+-                if (secondLayoutPassNeeded) {
+-                    if (cnt < adapter.itemCount) {
+-                        // [^2] RecyclerView can't display all candidates
+-                        // update LayoutParams in onLayoutCompleted would trigger another
+-                        // onLayoutCompleted, skip the second one to avoid infinite loop
+-                        if (secondLayoutPassDone) return
+-                        secondLayoutPassDone = true
+-                        for (i in 0 until cnt) {
+-                            getChildAt(i)!!.updateLayoutParams<LayoutParams> {
+-                                flexGrow = 1f
+-                            }
+-                        }
+-                    } else {
+-                        secondLayoutPassNeeded = false
+-                    }
++                if (adapter.itemCount == 0) {
++                    refreshUnrolled(0)
++                } else if (findFirstVisibleItemPosition() == 0) {
++                    // Start the expanded grid with the first candidate not fully shown here.
++                    refreshUnrolled((findLastCompletelyVisibleItemPosition() + 1).coerceAtLeast(1))
+                 }
+-                refreshUnrolled(cnt)
+             }
+         }
+     }
+ 
+-    private val separatorDrawable by lazy {
+-        ShapeDrawable(RectShape()).apply {
+-            val spacing = theme.generalStyle.candidateSpacing
+-            val intrinsicSize = max(spacing, context.dp(spacing)).toInt()
+-            intrinsicWidth = intrinsicSize
+-            intrinsicHeight = intrinsicSize
+-            paint.color = ColorManager.getColor("candidate_separator_color")
++    private fun loadMore() {
++        val start = adapter.itemCount
++        if (loading || adapter.total >= 0 || start == 0 || stripLayout.findLastVisibleItemPosition() < start - 5) return
++        val request = revision
++        loading = true
++        rime.launchOnReady { api ->
++            val page = api.getCandidates(start, 24)
++            withContext(Dispatchers.Main.immediate) {
++                // New input invalidates a pending fetch, including one for another schema.
++                if (revision == request) {
++                    loading = false
++                    val total = if (page.size < 24) start + page.size else -1
++                    adapter.updateCandidates((adapter.items + page).toTypedArray(), total, adapter.highlightedIdx)
++                }
++            }
+         }
+     }
+ 
+     val view by lazy {
+-        object : RecyclerView(context) {
+-            override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+-                super.onSizeChanged(w, h, oldw, oldh)
+-                if (fillStyle == CompactCandidateMode.AUTO_FILL) {
+-                    val maxSpanCount = maxSpanCountPref.getValue()
+-                    layoutMinWidth = w / maxSpanCount - separatorDrawable.intrinsicWidth
+-                }
+-            }
+-        }
+         context.recyclerView(R.id.candidate_view) {
+             itemAnimator = null
+             adapter = this@CompactCandidateDelegate.adapter
+-            layoutManager = this@CompactCandidateDelegate.layoutManager
+-            addItemDecoration(FlexboxVerticalDecoration(separatorDrawable))
++            layoutManager = stripLayout
++            addOnScrollListener(object : RecyclerView.OnScrollListener() {
++                override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
++                    if (dx != 0) loadMore()
++                }
++            })
+         }
+     }
+ 
+     override fun onCandidateListUpdate(data: RimeMessage.CandidateListMessage.Data) {
+         val (total, highlighted, candidates) = data
+-
+-        val maxSpanCount = maxSpanCountPref.getValue()
+-
+-        when (fillStyle) {
+-            CompactCandidateMode.NEVER_FILL -> {
+-                layoutMinWidth = 0
+-                layoutFlexGrow = 0f
+-                secondLayoutPassNeeded = false
+-            }
+-            CompactCandidateMode.AUTO_FILL -> {
+-                layoutMinWidth = view.width / maxSpanCount - separatorDrawable.intrinsicWidth
+-                layoutFlexGrow = if (candidates.size < maxSpanCount) 0f else 1f
+-                // [^1] total candidates count < maxSpanCount
+-                secondLayoutPassNeeded = candidates.size < maxSpanCount
+-                secondLayoutPassDone = false
+-            }
+-            CompactCandidateMode.ALWAYS_FILL -> {
+-                layoutMinWidth = 0
+-                layoutFlexGrow = 1f
+-                secondLayoutPassNeeded = false
+-            }
++        revision++
++        loading = false
++        view.stopScroll()
++        val columns = maxSpanCountPref.getValue().coerceAtLeast(1)
++        val width = when (fillStyle) {
++            CompactCandidateMode.NEVER_FILL -> 0
++            CompactCandidateMode.AUTO_FILL -> view.width / columns
++            CompactCandidateMode.ALWAYS_FILL -> view.width / candidates.size.coerceIn(1, columns)
+         }
+-
+-        adapter.updateLayoutParams(layoutMinWidth, layoutFlexGrow)
++        adapter.layoutMinWidth = width
+         adapter.updateCandidates(candidates, total, highlighted)
+-
+-        // not sure why empty candidates won't trigger `FlexboxLayoutManager#onLayoutCompleted()`
+-        if (candidates.isEmpty()) {
+-            refreshUnrolled(0)
+-        }
++        stripLayout.scrollToPositionWithOffset(0, 0)
++        if (candidates.isEmpty()) refreshUnrolled(0)
+     }
+ }
+diff --git a/app/src/main/java/com/osfans/trime/ime/candidates/compact/CompactCandidateViewAdapter.kt b/app/src/main/java/com/osfans/trime/ime/candidates/compact/CompactCandidateViewAdapter.kt
+index 0515a8a..3fa28a6 100644
+--- a/app/src/main/java/com/osfans/trime/ime/candidates/compact/CompactCandidateViewAdapter.kt
++++ b/app/src/main/java/com/osfans/trime/ime/candidates/compact/CompactCandidateViewAdapter.kt
+@@ -7,9 +7,8 @@ package com.osfans.trime.ime.candidates.compact
+ 
+ import android.content.Context
+ import android.view.ViewGroup
+-import androidx.core.view.updateLayoutParams
++import androidx.recyclerview.widget.RecyclerView
+ import com.chad.library.adapter4.BaseQuickAdapter
+-import com.google.android.flexbox.FlexboxLayoutManager
+ import com.osfans.trime.core.CandidateProto
+ import com.osfans.trime.data.theme.Theme
+ import com.osfans.trime.ime.candidates.CandidateItemUi
+@@ -34,15 +33,6 @@ open class CompactCandidateViewAdapter(
+         private set
+ 
+     var layoutMinWidth: Int = 0
+-        private set
+-
+-    var layoutFlexGrow: Float = 0f
+-        private set
+-
+-    fun updateLayoutParams(minWidth: Int, flexGrow: Float) {
+-        layoutMinWidth = minWidth
+-        layoutFlexGrow = flexGrow
+-    }
+ 
+     fun updateCandidates(
+         data: Array<CandidateProto>,
+@@ -62,7 +52,7 @@ open class CompactCandidateViewAdapter(
+         val ui = CandidateItemUi(context, theme)
+         ui.root.apply {
+             minimumWidth = dp(40)
+-            layoutParams = FlexboxLayoutManager.LayoutParams(wrapContent, matchParent)
++            layoutParams = RecyclerView.LayoutParams(wrapContent, matchParent)
+         }
+         return CandidateViewHolder(ui)
+     }
+@@ -78,9 +68,6 @@ open class CompactCandidateViewAdapter(
+         holder.text = item.text
+         holder.comment = item.comment
+         holder.idx = position // unused
+-        holder.ui.root.updateLayoutParams<FlexboxLayoutManager.LayoutParams> {
+-            minWidth = this@CompactCandidateViewAdapter.layoutMinWidth
+-            flexGrow = this@CompactCandidateViewAdapter.layoutFlexGrow
+-        }
++        holder.ui.root.minimumWidth = maxOf(holder.ui.root.context.dp(40), layoutMinWidth)
+     }
+ }
+diff --git a/app/src/main/java/com/osfans/trime/ime/core/TrimeInputMethodService.kt b/app/src/main/java/com/osfans/trime/ime/core/TrimeInputMethodService.kt
+index b02f3a9..5cece15 100644
+--- a/app/src/main/java/com/osfans/trime/ime/core/TrimeInputMethodService.kt
++++ b/app/src/main/java/com/osfans/trime/ime/core/TrimeInputMethodService.kt
+@@ -352,6 +352,7 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
+     }
+ 
+     override fun onWindowShown() {
++        com.osfans.trime.worker.CloudSync.keyboardVisible = true
+         super.onWindowShown()
+         asrkbClipboardSyncBridge.windowShown()
+         // navbar foreground/background color would reset every time window shows
+@@ -359,6 +360,7 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
+     }
+ 
+     override fun onWindowHidden() {
++        com.osfans.trime.worker.CloudSync.keyboardVisible = false
+         asrkbClipboardSyncBridge.windowHidden()
+         super.onWindowHidden()
+     }
+@@ -442,7 +444,10 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
+             candidatesEnd,
+         )
+         cursorUpdateIndex += 1
+-        handleCursorUpdate(newSelStart, newSelEnd, candidatesStart, candidatesEnd, cursorUpdateIndex)
++        // A speech draft has its own composing span. Its cursor is unrelated to the Rime code.
++        if (!AsrkbSpeechClient.hasVoiceComposition()) {
++            handleCursorUpdate(newSelStart, newSelEnd, candidatesStart, candidatesEnd, cursorUpdateIndex)
++        }
+         inputView?.updateSelection(newSelStart, newSelEnd)
+         AsrkbSpeechClient.onEditorEvent(this)
+     }
+@@ -585,6 +590,7 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
+         Timber.d("onFinishInputView: finishingInput=$finishingInput")
+         decorLocationUpdated = false
+         inputDeviceManager.onFinishInputView()
++        AsrkbSpeechClient.cancelDraft()
+         currentInputConnection?.apply {
+             finishComposingText()
+             monitorCursorAnchor(false)
+@@ -601,6 +607,8 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
+         super.onFinishInput()
+     }
+ 
++    internal fun hasInlineComposition() = composingText.isNotEmpty()
++
+     fun commitText(text: String) {
+         val ic = currentInputConnection ?: return
+ 
+diff --git a/app/src/main/java/com/osfans/trime/ime/keyboard/GestureFrame.kt b/app/src/main/java/com/osfans/trime/ime/keyboard/GestureFrame.kt
+index d767a0e..b40ef49 100644
+--- a/app/src/main/java/com/osfans/trime/ime/keyboard/GestureFrame.kt
++++ b/app/src/main/java/com/osfans/trime/ime/keyboard/GestureFrame.kt
+@@ -21,6 +21,35 @@ import kotlin.math.floor
+ 
+ open class GestureFrame(context: Context) : FrameLayout(context) {
+ 
++    // Only plain typing keys opt in. Android delivers two fingers on one child as
++    // POINTER_DOWN/UP, while different children receive split DOWN/UP sequences.
++    internal class TypingSequence {
++        private var pending: GestureFrame? = null
++
++        fun press(key: GestureFrame) {
++            pending?.resolveTypingPress()
++            pending = key.takeIf { it.isTypingKey }
++        }
++
++        fun release(key: GestureFrame) {
++            if (pending === key) pending = null
++        }
++    }
++
++    internal var typingSequence: TypingSequence? = null
++    internal var isTypingKey = false
++    private var typingPointer = MotionEvent.INVALID_POINTER_ID
++
++    private fun resolveTypingPress() {
++        if (typingPointer == MotionEvent.INVALID_POINTER_ID) return
++        typingPointer = MotionEvent.INVALID_POINTER_ID
++        cancelJobs()
++        isPressed = false
++        if (vibrateOnKeyRelease) InputFeedbackManager.keyPressVibrate(this)
++        // Preserve a swipe that crossed the threshold before the next finger landed.
++        dispatchBehavior(if (swipeTriggered) lastSwipeBehavior else KeyBehavior.CLICK, false)
++    }
++
+     private var touchId = 0
+     private var startX = 0f
+     private var startY = 0f
+@@ -80,11 +109,43 @@ open class GestureFrame(context: Context) : FrameLayout(context) {
+ 
+     @SuppressLint("ClickableViewAccessibility")
+     override fun onTouchEvent(event: MotionEvent): Boolean {
+-        val x = event.x
+-        val y = event.y
+-        when (event.actionMasked) {
++        var action = event.actionMasked
++        var index = 0
++        if (isTypingKey) {
++            when (action) {
++                MotionEvent.ACTION_POINTER_DOWN -> action = MotionEvent.ACTION_DOWN
++                MotionEvent.ACTION_POINTER_UP -> action = MotionEvent.ACTION_UP
++            }
++            index = when (action) {
++                MotionEvent.ACTION_DOWN -> event.actionIndex
++                MotionEvent.ACTION_UP -> {
++                    if (event.getPointerId(event.actionIndex) != typingPointer) return true
++                    typingSequence?.release(this)
++                    typingPointer = MotionEvent.INVALID_POINTER_ID
++                    event.actionIndex
++                }
++                MotionEvent.ACTION_MOVE -> {
++                    if (typingPointer == MotionEvent.INVALID_POINTER_ID) return true
++                    val active = event.findPointerIndex(typingPointer)
++                    if (active < 0) return true
++                    active
++                }
++                MotionEvent.ACTION_CANCEL -> {
++                    typingSequence?.release(this)
++                    typingPointer = MotionEvent.INVALID_POINTER_ID
++                    0
++                }
++                else -> return true
++            }
++        }
++        val x = event.getX(index)
++        val y = event.getY(index)
++        when (action) {
+             MotionEvent.ACTION_DOWN -> {
+                 if (!isEnabled) return false
++                // Resolve the previous touch before replacing this view's pointer and swipe state.
++                typingSequence?.press(this)
++                if (isTypingKey) typingPointer = event.getPointerId(index)
+                 touchId = (touchId + 1) and 0xFFFF
+                 val currentTouchId = touchId
+                 startX = x
+diff --git a/app/src/main/java/com/osfans/trime/ime/keyboard/KeyView.kt b/app/src/main/java/com/osfans/trime/ime/keyboard/KeyView.kt
+index 468141b..b3000ae 100644
+--- a/app/src/main/java/com/osfans/trime/ime/keyboard/KeyView.kt
++++ b/app/src/main/java/com/osfans/trime/ime/keyboard/KeyView.kt
+@@ -101,6 +101,13 @@ class KeyView(
+         hasDouble = key.hasAction(KeyBehavior.DOUBLE_CLICK)
+         hasLazyDouble = key.hasAction(KeyBehavior.LAZY_DOUBLE_CLICK)
+         hasPopup = key.popup.isNotEmpty()
++        typingSequence = keyboardView.typingSequence
++        val code = key.click?.code ?: KeyEvent.KEYCODE_UNKNOWN
++        isTypingKey = (code in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z ||
++            code in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9) &&
++            !isRepeatable && !hasLongPress && !hasDouble && !hasLazyDouble && !hasPopup &&
++            !isSlideCursor && !isSlideDelete && (!key.hasAction(KeyBehavior.COMBO) ||
++                key.getAction(KeyBehavior.COMBO)?.modifier == (KeyEvent.META_CTRL_ON or KeyEvent.META_ALT_ON))
+ 
+         onPress = {
+             if (keyboard.firstPressedKeyIndex == -1) keyboard.firstPressedKeyIndex = id
+@@ -132,7 +139,7 @@ class KeyView(
+                 when (behavior) {
+                     KeyBehavior.CLICK -> {
+                         val pressedIdx = keyboard.firstPressedKeyIndex
+-                        val actionBehavior = if (pressedIdx != -1 && pressedIdx != id) KeyBehavior.COMBO else behavior
++                        val actionBehavior = if (!isTypingKey && pressedIdx != -1 && pressedIdx != id) KeyBehavior.COMBO else behavior
+                         key.getAction(actionBehavior)?.let { processKeyAction(it, actionBehavior) }
+                     }
+                     KeyBehavior.DOUBLE_CLICK, KeyBehavior.LAZY_DOUBLE_CLICK,
+@@ -202,6 +209,7 @@ class KeyView(
+         }
+ 
+         onCancel = {
++            if (keyboard.firstPressedKeyIndex == id) keyboard.firstPressedKeyIndex = -1
+             deletedTextBuffer.clear()
+             asrkbVoiceHoldController.stopIfStarted()
+             setPressedState(false)
+diff --git a/app/src/main/java/com/osfans/trime/ime/keyboard/KeyboardView.kt b/app/src/main/java/com/osfans/trime/ime/keyboard/KeyboardView.kt
+index 1ba3f0c..b409217 100644
+--- a/app/src/main/java/com/osfans/trime/ime/keyboard/KeyboardView.kt
++++ b/app/src/main/java/com/osfans/trime/ime/keyboard/KeyboardView.kt
+@@ -41,6 +41,7 @@ class KeyboardView(
+ ) : FrameLayout(context) {
+ 
+     private val keys get() = keyboard.keys
++    internal val typingSequence = GestureFrame.TypingSequence()
+ 
+     internal val labelEnter: String
+         get() = enterKeyDisplay.keyLabel
+diff --git a/app/src/main/java/com/osfans/trime/ime/keyboard/KeyboardWindow.kt b/app/src/main/java/com/osfans/trime/ime/keyboard/KeyboardWindow.kt
+index 6bfe452..edbb1e8 100644
+--- a/app/src/main/java/com/osfans/trime/ime/keyboard/KeyboardWindow.kt
++++ b/app/src/main/java/com/osfans/trime/ime/keyboard/KeyboardWindow.kt
+@@ -5,6 +5,7 @@
+ package com.osfans.trime.ime.keyboard
+ 
+ import android.text.InputType
++import android.view.MotionEvent
+ import android.view.View
+ import android.view.inputmethod.EditorInfo
+ import android.widget.FrameLayout
+@@ -30,7 +31,6 @@ import kotlinx.coroutines.flow.asSharedFlow
+ import kotlinx.coroutines.runBlocking
+ import org.kodein.di.instance
+ import splitties.views.dsl.core.add
+-import splitties.views.dsl.core.frameLayout
+ import splitties.views.dsl.core.lParams
+ import splitties.views.dsl.core.matchParent
+ import timber.log.Timber
+@@ -82,8 +82,31 @@ class KeyboardWindow :
+ 
+     private val keyboardActionListener = commonKeyboardActionListener.listener
+ 
++    private var touchingKeys = false
++    private var pendingKeyboard: String? = null
++
+     override fun onCreateView(): View {
+-        keyboardView = context.frameLayout(R.id.keyboard_view)
++        keyboardView = object : FrameLayout(context) {
++            // Replacing a child while a second finger is down sends it ACTION_CANCEL.
++            // Keep the last requested layout and apply it after the final ACTION_UP.
++            override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
++                if (ev.actionMasked == MotionEvent.ACTION_DOWN) touchingKeys = true
++                val handled = super.dispatchTouchEvent(ev)
++                if (!handled || ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) {
++                    touchingKeys = false
++                    val target = pendingKeyboard
++                    pendingKeyboard = null
++                    if (target != null && ev.actionMasked != MotionEvent.ACTION_CANCEL) switchKeyboard(target)
++                }
++                return handled
++            }
++
++            override fun onDetachedFromWindow() {
++                touchingKeys = false
++                pendingKeyboard = null
++                super.onDetachedFromWindow()
++            }
++        }.apply { id = R.id.keyboard_view }
+         attachKeyboard(evalKeyboard(".default"))
+         return keyboardView
+     }
+@@ -198,6 +221,10 @@ class KeyboardWindow :
+     fun switchKeyboard(to: String) {
+         val target = evalKeyboard(to)
+         ContextCompat.getMainExecutor(service).execute {
++            if (touchingKeys) {
++                pendingKeyboard = to
++                return@execute
++            }
+             if (cachedKeyboards.containsKey(target)) {
+                 if (target == currentKeyboardId) return@execute
+             }
+diff --git a/app/src/main/java/com/osfans/trime/link/AsrkbSpeechClient.kt b/app/src/main/java/com/osfans/trime/link/AsrkbSpeechClient.kt
+index ae0641b..127e55a 100644
+--- a/app/src/main/java/com/osfans/trime/link/AsrkbSpeechClient.kt
++++ b/app/src/main/java/com/osfans/trime/link/AsrkbSpeechClient.kt
+@@ -59,6 +59,14 @@ object AsrkbSpeechClient {
+     private var hasPcmFrame: Boolean = false
+     private val editorGeneration = AsrkbEditorGenerationTracker()
+     private var sessionEditorGeneration: Long = 0L
++    private var voiceDraft: VoiceInputDraft? = null
++
++    internal fun hasVoiceComposition() = voiceDraft?.composing == true
++
++    internal fun cancelDraft() {
++        voiceDraft?.cancel()
++        voiceDraft = null
++    }
+     private var editorInputType: Int = 0
+     private var editorImeOptions: Int = 0
+     private var targetInputConnection: InputConnection? = null
+@@ -88,6 +96,10 @@ object AsrkbSpeechClient {
+         hasPcmFrame = false
+         sessionEditorGeneration = editorGeneration.currentGeneration
+         prepareInputTarget(service)
++        cancelDraft()
++        voiceDraft = service.currentInputConnection?.let {
++            VoiceInputDraft(it, targetInputConnection === it && !service.hasInlineComposition())
++        }
+ 
+         val conn =
+             object : ServiceConnection {
+@@ -123,10 +135,13 @@ object AsrkbSpeechClient {
+                                             }
+                                             CB_onPartial -> {
+                                                 data.enforceInterface(DESCRIPTOR_CB)
+-                                                data.readInt()
++                                                val sid = data.readInt()
++                                                val source = this
+                                                 val text = data.readString() ?: ""
+                                                 ctx.lifecycleScope.launch {
+-                                                    ctx.currentInputConnection?.setComposingText(text, 1)
++                                                    if (source === callbackBinder && sid == sessionId && holding &&
++                                                        sessionEditorGeneration == editorGeneration.currentGeneration
++                                                    ) voiceDraft?.update(ctx.currentInputConnection, text)
+                                                 }
+                                                 reply?.writeNoException()
+                                                 true
+@@ -134,10 +149,19 @@ object AsrkbSpeechClient {
+                                             CB_onFinal -> {
+                                                 data.enforceInterface(DESCRIPTOR_CB)
+                                                 val callbackSessionId = data.readInt()
++                                                val source = this
+                                                 val text = data.readString() ?: ""
+                                                 ctx.lifecycleScope.launch {
+-                                                    ctx.commitText(text)
+-                                                    startCorrectionObservation(ctx, callbackSessionId, text)
++                                                    if (source !== callbackBinder || callbackSessionId != sessionId) return@launch
++                                                    if (sessionEditorGeneration != editorGeneration.currentGeneration) {
++                                                        unbind()
++                                                        return@launch
++                                                    }
++                                                    if (voiceDraft?.finish(ctx.currentInputConnection, text, ctx::commitText) == true) {
++                                                        startCorrectionObservation(ctx, callbackSessionId, text)
++                                                    } else {
++                                                        unbind()
++                                                    }
+                                                 }
+                                                 reply?.writeNoException()
+                                                 true
+@@ -147,8 +171,12 @@ object AsrkbSpeechClient {
+                                                 data.readInt()
+                                                 val codeVal = data.readInt()
+                                                 val msg = data.readString()
+-                                                toast(ctx, mapCallbackError(ctx, codeVal, msg))
+-                                                unbind()
++                                                val source = this
++                                                ctx.lifecycleScope.launch {
++                                                    if (source !== callbackBinder) return@launch
++                                                    toast(ctx, mapCallbackError(ctx, codeVal, msg))
++                                                    unbind()
++                                                }
+                                                 reply?.writeNoException()
+                                                 true
+                                             }
+@@ -292,6 +320,7 @@ object AsrkbSpeechClient {
+     }
+ 
+     private fun unbind(clearUi: Boolean = true) {
++        cancelDraft()
+         if (clearUi) {
+             runCatching { VoiceOverlayUiBridge.onDone?.invoke() }
+             VoiceOverlayUiBridge.clear()
+@@ -537,6 +566,7 @@ object AsrkbSpeechClient {
+     }
+ 
+     internal fun onFinishInput() {
++        cancelDraft()
+         val report = takeCorrectionReport("finish_input")
+         val dispatched = report?.let(::dispatchEditReport) == true
+         cancelNegotiation()
+diff --git a/app/src/main/java/com/osfans/trime/link/SpeechBenchmarkActivity.kt b/app/src/main/java/com/osfans/trime/link/SpeechBenchmarkActivity.kt
+new file mode 100644
+index 0000000..8ab1466
+--- /dev/null
++++ b/app/src/main/java/com/osfans/trime/link/SpeechBenchmarkActivity.kt
+@@ -0,0 +1,225 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++package com.osfans.trime.link
++
++import android.app.Activity
++import android.content.ComponentName
++import android.content.Context
++import android.content.Intent
++import android.content.ServiceConnection
++import android.graphics.Color
++import android.graphics.Typeface
++import android.os.Binder
++import android.os.Build
++import android.os.Bundle
++import android.os.IBinder
++import android.os.Parcel
++import android.os.SystemClock
++import android.view.View
++import android.view.WindowManager
++import android.widget.Button
++import android.widget.LinearLayout
++import android.widget.ScrollView
++import android.widget.TextView
++import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.CompletableDeferred
++import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.Job
++import kotlinx.coroutines.SupervisorJob
++import kotlinx.coroutines.cancel
++import kotlinx.coroutines.delay
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.withContext
++import kotlinx.coroutines.withTimeoutOrNull
++
++/** Uses the very same external PCM API as the keyboard. No audio capture or editor access. */
++class SpeechBenchmarkActivity : Activity() {
++    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
++    private var job: Job? = null
++    private lateinit var output: TextView
++    private lateinit var button: Button
++    private lateinit var progress: TextView
++    private val sentences = listOf(
++        "请在 Android 上打开 WiFi 设置。",
++        "明天上午十点用 Teams 开会。",
++        "我在 GitHub 上面找到了一个开源项目。",
++    )
++
++    override fun onCreate(state: Bundle?) {
++        super.onCreate(state)
++        val margin = (20 * resources.displayMetrics.density).toInt()
++        val body = LinearLayout(this).apply {
++            orientation = LinearLayout.VERTICAL
++            setPadding(margin, margin, margin, margin)
++        }
++        fun label(s: String, size: Float, bold: Boolean = false): TextView =
++            TextView(this).apply {
++                text = s
++                textSize = size
++                if (bold) setTypeface(typeface, Typeface.BOLD)
++                setLineSpacing(0f, 1.16f)
++                setPadding(0, 0, 0, margin / 2)
++                body.addView(this)
++            }
++        label("中英混说测速", 24f, true)
++        label("请先在「说点啥」选 X-ASR 中英 480 ms，关闭备用引擎和 AI 后处理，再开飞行模式并断开 Wi-Fi。", 16f)
++        label("本页会用当前引擎识别 4 句内置合成语音，约 20 秒。不录音，不读取输入框。「说点啥」可能保存测试历史。", 14f)
++        button = Button(this).apply {
++            text = "开始测速"
++            setOnClickListener {
++                if (job?.isActive == true) job?.cancel() else job = scope.launch { measure() }
++            }
++            body.addView(this)
++        }
++        progress = label("请保持此页面在前台。", 15f)
++        output = label("", 16f).apply { setTextIsSelectable(true) }
++        setContentView(ScrollView(this).apply { addView(body) })
++    }
++
++    override fun onDestroy() {
++        scope.cancel()
++        super.onDestroy()
++    }
++
++    override fun onStop() {
++        job?.cancel()
++        super.onStop()
++    }
++
++    private suspend fun measure() {
++        val ready = CompletableDeferred<IBinder>()
++        val connection = object : ServiceConnection {
++            override fun onServiceConnected(name: ComponentName?, service: IBinder) {
++                ready.complete(service)
++            }
++            override fun onServiceDisconnected(name: ComponentName?) {
++                ready.completeExceptionally(IllegalStateException("服务已断开，请重试。"))
++            }
++        }
++        var bound = false
++        button.text = "停止测速"
++        output.text = "${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE}\n"
++        progress.text = "正在连接「说点啥」…"
++        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
++        try {
++            val audio = withContext(Dispatchers.IO) {
++                sentences.indices.map { i -> assets.open("zrm17/sample-$i.pcm").use { it.readBytes() } }
++            }
++            val start = SystemClock.elapsedRealtime()
++            for (pkg in listOf("com.brycewg.asrkb.pro", "com.brycewg.asrkb")) {
++                val intent = Intent().setClassName(pkg, "com.brycewg.asrkb.api.ExternalSpeechService")
++                bound = runCatching { bindService(intent, connection, Context.BIND_AUTO_CREATE) }.getOrDefault(false)
++                if (bound) break
++            }
++            check(bound) { "未连接到「说点啥」。请安装并打开它，开启外部输入法联动。" }
++            val binder = withTimeoutOrNull(8000) { ready.await() } ?: error("连接超时，请允许「说点啥」在后台运行。")
++            output.append("连接服务用时 ${SystemClock.elapsedRealtime() - start} ms\n")
++            val runs = mutableListOf<SpeechTiming>()
++            for ((i, sample) in listOf(0, 0, 1, 2).withIndex()) {
++                if (i > 0) delay(500)
++                progress.text = "第 ${i + 1} / 4 句  ·  正在识别…"
++                val result = withContext(Dispatchers.IO) { SpeechProbe.run(binder, audio[sample]) }
++                runs += result
++                val prefix = if (i == 0) "首句" else "第 ${i+1} 句"
++                val first = result.firstMs?.let { "首字 $it ms" } ?: "松手前无预览"
++                output.append("\n$prefix   $first   定稿 ${result.finalMs} ms\n原句  ${sentences[sample]}\n识别  ${result.text}\n")
++            }
++            val warm = runs.drop(1)
++            val partials = warm.mapNotNull { it.firstMs }.sorted()
++            val first = if (partials.size == 3) "首字中位数 ${partials[1]} ms" else "有预览 ${partials.size}/3 句"
++            val last = warm.map { it.finalMs }.sorted()[1]
++            progress.text = "后 3 句 · $first\n松手到定稿中位数 $last ms"
++            output.append("\n首字从发起识别起计，定稿从送完音频起计。长按结果可复制。")
++        } catch (e: CancellationException) {
++            progress.text = "已停止"
++            throw e
++        } catch (e: Exception) {
++            progress.text = e.message ?: "测速失败，请检查本地模型和 AIDL 设置。"
++        } finally {
++            if (bound) runCatching { unbindService(connection) }
++            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
++            button.text = "重新测速"
++        }
++    }
++}
++
++internal data class SpeechTiming(val firstMs: Long?, val finalMs: Long, val text: String)
++
++internal object SpeechProbe {
++    private const val SERVICE = "com.brycewg.asrkb.aidl.IExternalSpeechService"
++    private const val CALLBACK = "com.brycewg.asrkb.aidl.ISpeechCallback"
++    private const val FIRST = IBinder.FIRST_CALL_TRANSACTION
++    private fun now() = SystemClock.elapsedRealtime()
++
++    private fun send(remote: IBinder, offset: Int, payload: Parcel.() -> Unit): Int {
++        val data = Parcel.obtain()
++        val reply = Parcel.obtain()
++        try {
++            data.writeInterfaceToken(SERVICE)
++            data.payload()
++            check(remote.transact(FIRST + offset, data, reply, 0)) { "当前服务不支持推送音频。" }
++            reply.readException()
++            return if (offset == 6) reply.readInt() else 0
++        } finally {
++            data.recycle()
++            reply.recycle()
++        }
++    }
++
++    suspend fun run(remote: IBinder, pcm: ByteArray): SpeechTiming {
++        val first = CompletableDeferred<Long>()
++        val done = CompletableDeferred<Pair<String, Long>>()
++        val callback = object : Binder() {
++            override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
++                if (code !in FIRST..FIRST+4) return super.onTransact(code, data, reply, flags)
++                data.enforceInterface(CALLBACK)
++                data.readInt()
++                when (code - FIRST) {
++                    1 -> if (!data.readString().isNullOrBlank()) first.complete(now())
++                    2 -> done.complete((data.readString() ?: "") to now())
++                    3 -> {
++                        val err = data.readInt()
++                        val message = data.readString().orEmpty().take(120)
++                        done.completeExceptionally(IllegalStateException("识别失败（$err）$message"))
++                    }
++                }
++                reply?.writeNoException()
++                return true
++            }
++        }
++        val start = now()
++        val sid = send(remote, 6) { writeInt(0); writeStrongBinder(callback) }
++        if (sid <= 0) error(when (sid) {
++            -2 -> "「说点啥」正在识别，稍后再试。"
++            -3 -> "请在「说点啥」的输入设置中开启「允许外部输入法联动（AIDL）」。"
++            else -> "引擎未就绪（$sid），请检查 X-ASR 模型是否已安装。"
++        })
++        var completed = false
++        try {
++            // 16 kHz, mono, signed PCM16. Deliver 20 ms frames against a monotonic clock.
++            val began = now()
++            var pos = 0
++            while (pos < pcm.size) {
++                if (done.isCompleted) { done.await(); error("引擎提前结束，请检查识别设置。") }
++                val end = (pos + 640).coerceAtMost(pcm.size)
++                delay((began + end / 32L - now()).coerceAtLeast(0L))
++                send(remote, 7) {
++                    writeInt(sid)
++                    writeByteArray(pcm, pos, end - pos)
++                    writeInt(16000)
++                    writeInt(1)
++                }
++                pos = end
++            }
++            val release = now()
++            val firstMs = if (first.isCompleted) first.await() - start else null
++            send(remote, 8) { writeInt(sid) }
++            val (text, finish) = withTimeoutOrNull(20000) { done.await() } ?: error("定稿超时，请检查「说点啥」的本地识别设置。")
++            completed = true
++            check(finish >= release && text.isNotBlank()) { "没有收到有效定稿，请检查识别引擎。" }
++            return SpeechTiming(firstMs, finish - release, text)
++        } finally {
++            if (!completed) runCatching { send(remote, 2) { writeInt(sid) } }
++        }
++    }
++}
+diff --git a/app/src/main/java/com/osfans/trime/link/VoiceInputDraft.kt b/app/src/main/java/com/osfans/trime/link/VoiceInputDraft.kt
+new file mode 100644
+index 0000000..3eddb7d
+--- /dev/null
++++ b/app/src/main/java/com/osfans/trime/link/VoiceInputDraft.kt
+@@ -0,0 +1,41 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++package com.osfans.trime.link
++
++import android.view.inputmethod.InputConnection
++
++/** One Android composing span per recording. Only the original editor may receive the final. */
++class VoiceInputDraft(private val owner: InputConnection, private val previewAllowed: Boolean) {
++    private var last: String? = null
++    private var closed = false
++    val composing get() = last != null
++
++    fun update(editor: InputConnection?, text: String) {
++        if (closed || !previewAllowed || owner !== editor || text.isBlank() || last == text) return
++        // Defer replacement of an existing selection to final commit, so cancelling preserves it.
++        if (!composing && !owner.getSelectedText(0).isNullOrEmpty()) return
++        if (owner.setComposingText(text, 1)) last = text
++    }
++
++    fun finish(editor: InputConnection?, text: String, commit: (String) -> Unit): Boolean {
++        if (closed) return false
++        if (owner !== editor || text.isBlank()) {
++            cancel()
++            return false
++        }
++        closed = true
++        last = null
++        // commitText replaces the composing span, even when the final corrects an earlier word.
++        commit(text)
++        return true
++    }
++
++    fun cancel() {
++        if (closed) return
++        closed = true
++        if (composing) {
++            last = null
++            if (owner.getSelectedText(0).isNullOrEmpty()) owner.setComposingText("", 1)
++            owner.finishComposingText()
++        }
++    }
++}
+diff --git a/app/src/main/java/com/osfans/trime/ui/main/settings/GeneralSettingsFragment.kt b/app/src/main/java/com/osfans/trime/ui/main/settings/GeneralSettingsFragment.kt
+index 986617c..1dd89d6 100644
+--- a/app/src/main/java/com/osfans/trime/ui/main/settings/GeneralSettingsFragment.kt
++++ b/app/src/main/java/com/osfans/trime/ui/main/settings/GeneralSettingsFragment.kt
+@@ -8,4 +8,17 @@ package com.osfans.trime.ui.main.settings
+ import com.osfans.trime.data.prefs.AppPrefs
+ import com.osfans.trime.data.prefs.PreferenceDelegateFragment
+ 
+-class GeneralSettingsFragment : PreferenceDelegateFragment(AppPrefs.defaultInstance().general)
++class GeneralSettingsFragment : PreferenceDelegateFragment(AppPrefs.defaultInstance().general) {
++    override fun onPreferenceUiCreated(screen: androidx.preference.PreferenceScreen) {
++        screen.addPreference(androidx.preference.Preference(screen.context).apply {
++            title = "语音测速"
++            summary = "用固定的中英混合语音测试「说点啥」当前引擎"
++            isIconSpaceReserved = false
++            order = -1
++            setOnPreferenceClickListener {
++                startActivity(android.content.Intent(screen.context, com.osfans.trime.link.SpeechBenchmarkActivity::class.java))
++                true
++            }
++        })
++    }
++}
+diff --git a/app/src/main/java/com/osfans/trime/ui/main/settings/ProfileSettingsFragment.kt b/app/src/main/java/com/osfans/trime/ui/main/settings/ProfileSettingsFragment.kt
+index 2be5477..d2f5cc8 100644
+--- a/app/src/main/java/com/osfans/trime/ui/main/settings/ProfileSettingsFragment.kt
++++ b/app/src/main/java/com/osfans/trime/ui/main/settings/ProfileSettingsFragment.kt
+@@ -6,6 +6,11 @@
+ package com.osfans.trime.ui.main.settings
+ 
+ import android.net.Uri
++import android.content.SharedPreferences
++import com.osfans.trime.worker.CloudSync
++import com.osfans.trime.worker.HubProfile
++import android.widget.EditText
++import android.widget.Toast
+ import android.os.Bundle
+ import android.provider.DocumentsContract
+ import android.view.ViewGroup
+@@ -32,6 +37,7 @@ import com.osfans.trime.util.getFileFromUri
+ import com.osfans.trime.util.getUriForFile
+ import com.osfans.trime.util.toast
+ import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.launch
+ import kotlinx.coroutines.withContext
+ import splitties.dimensions.dp
+ import splitties.resources.drawable
+@@ -54,6 +60,98 @@ import splitties.views.topPadding
+ import java.io.File
+ 
+ class ProfileSettingsFragment : PaddingPreferenceFragment() {
++    private val cloudListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> renderCloud() }
++
++    private val importProfile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
++        if (uri != null) lifecycleScope.launch {
++            val resolver = requireContext().contentResolver
++            val text = withContext(Dispatchers.IO) {
++                runCatching {
++                    resolver.openInputStream(uri)!!.bufferedReader().use { reader ->
++                        val buf = CharArray(HubProfile.MAX_BYTES + 1)
++                        var length = 0
++                        while (length < buf.size) {
++                            val n = reader.read(buf, length, buf.size - length)
++                            if (n <= 0) break
++                            length += n
++                        }
++                        require(length in 1..HubProfile.MAX_BYTES)
++                        String(buf, 0, length)
++                    }
++                }.getOrNull()
++            }
++            if (isAdded) confirmProfile(text.orEmpty())
++        }
++    }
++
++    private fun confirmProfile(text: String) {
++        val ctx = requireContext()
++        val profile = runCatching { HubProfile.parse(text) }.getOrNull()
++        if (profile == null) {
++            Toast.makeText(ctx, "请填写有效的 HTTPS 地址或导入有效的配置文件", Toast.LENGTH_LONG).show()
++            return
++        }
++        val trust = if (profile.certificate.isEmpty()) "系统信任的证书" else "配置文件提供的证书"
++        AlertDialog.Builder(ctx)
++            .setTitle("确认同步服务器")
++            .setMessage(profile.url + "\n" + trust +
++                "\n\n开启同步并授权后，服务器可以读取本机学习词，包括此前合并的词条。请确认地址和配置来源可信。")
++            .setPositiveButton("保存") { _, _ -> saveProfile(profile) }
++            .setNegativeButton(android.R.string.cancel, null)
++            .show()
++    }
++
++    private fun saveProfile(profile: HubProfile?) {
++        try {
++            CloudSync.configure(requireContext(), profile)
++            renderCloud()
++        } catch (_: IllegalStateException) {
++            Toast.makeText(requireContext(), "请先关闭同步，等当前任务结束后再修改", Toast.LENGTH_LONG).show()
++        }
++    }
++
++    private fun editProfile() {
++        val ctx = requireContext()
++        val field = EditText(ctx).apply {
++            hint = "https://ime.example.com"
++            setSingleLine()
++            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
++            val current = CloudSync.profile(ctx)
++            if (current != null && current.certificate.isEmpty()) setText(current.url)
++        }
++        AlertDialog.Builder(ctx)
++            .setTitle("词库服务器")
++            .setMessage("使用受信任的 HTTPS 地址，或导入服务端生成的 JSON 配置。保存后可手动开启同步。")
++            .setView(field)
++            .setPositiveButton("下一步") { _, _ -> confirmProfile(field.text.toString()) }
++            .setNeutralButton("导入配置") { _, _ -> importProfile.launch(arrayOf("*/*")) }
++            .setNegativeButton(android.R.string.cancel, null)
++            .show()
++    }
++
++    private fun renderCloud() {
++        val settings = CloudSync.prefs(context ?: return)
++        val profile = CloudSync.profile(requireContext())
++        val enabled = settings.getBoolean("enabled", false)
++        findPreference<Preference>("cloud-server")?.apply {
++            summary = profile?.let { it.url + if (it.certificate.isNotEmpty()) " · 自定义证书" else "" }
++                ?: "未配置 · 仅本地输入。点击填写地址或导入配置"
++            isEnabled = !enabled
++        }
++        findPreference<SwitchPreferenceCompat>("cloud-enabled")?.apply {
++            isEnabled = profile != null || enabled
++            isChecked = enabled
++        }
++        findPreference<Preference>("cloud-forget")?.isVisible = !enabled && settings.contains("profile")
++        findPreference<Preference>("cloud-sync-now")?.apply {
++            isVisible = settings.getBoolean("enabled", false)
++            summary = listOfNotNull(
++                settings.getString("fingerprint", null)?.let { "设备指纹  $it" },
++                settings.getString("last", null),
++                settings.getString("status", null),
++            ).joinToString("\n")
++        }
++    }
+     private val viewModel: MainViewModel by activityViewModels()
+     private val prefs = AppPrefs.Companion.defaultInstance().profile
+     private val backgroundSyncEnable = prefs.periodicBackgroundSync
+@@ -104,6 +202,39 @@ class ProfileSettingsFragment : PaddingPreferenceFragment() {
+     ) {
+         val ctx = requireContext()
+         preferenceScreen = preferenceManager.createPreferenceScreen(ctx).apply {
++            addPreference(Preference(ctx).apply {
++                key = "cloud-server"
++                title = "词库服务器"
++                isIconSpaceReserved = false
++                setOnPreferenceClickListener { editProfile(); true }
++            })
++            addPreference(SwitchPreferenceCompat(ctx).apply {
++                key = "cloud-enabled"
++                title = "云词库同步"
++                summary = "需在自己的服务器授权。约每 30 分钟同步学习词，关闭后可以更换服务器。"
++                isIconSpaceReserved = false
++                isPersistent = false
++                isChecked = CloudSync.prefs(ctx).getBoolean("enabled", false)
++                setOnPreferenceChangeListener { _, v ->
++                    CloudSync.setEnabled(ctx, v as Boolean)
++                    true
++                }
++            })
++            addPreference(Preference(ctx).apply {
++                key = "cloud-sync-now"
++                title = "立即同步云词库"
++                isIconSpaceReserved = false
++                setOnPreferenceClickListener {
++                    CloudSync.now(ctx)
++                    true
++                }
++            })
++            addPreference(Preference(ctx).apply {
++                key = "cloud-forget"
++                title = "清除服务器配置"
++                isIconSpaceReserved = false
++                setOnPreferenceClickListener { saveProfile(null); true }
++            })
+             addCategory(R.string.storage) {
+                 isIconSpaceReserved = false
+                 addPreference(
+@@ -251,9 +382,16 @@ class ProfileSettingsFragment : PaddingPreferenceFragment() {
+     }
+ 
+     override fun onDestroy() {
++        CloudSync.prefs(requireContext()).unregisterOnSharedPreferenceChangeListener(cloudListener)
+         super.onDestroy()
+         prefs.periodicBackgroundSync.unregisterOnChangeListener(onBackgroundSyncEnable)
+         prefs.periodicBackgroundSyncInterval.unregisterOnChangeListener(onSyncIntervalChange)
+         prefs.userDataDir.unregisterOnChangeListener(onUserDataDirChange)
+     }
++
++    override fun onResume() {
++        super.onResume()
++        CloudSync.prefs(requireContext()).registerOnSharedPreferenceChangeListener(cloudListener)
++        renderCloud()
++    }
+ }
+diff --git a/app/src/main/java/com/osfans/trime/ui/setup/SetupPage.kt b/app/src/main/java/com/osfans/trime/ui/setup/SetupPage.kt
+index decf959..472b7f0 100644
+--- a/app/src/main/java/com/osfans/trime/ui/setup/SetupPage.kt
++++ b/app/src/main/java/com/osfans/trime/ui/setup/SetupPage.kt
+@@ -8,26 +8,21 @@ import android.content.Context
+ import com.osfans.trime.R
+ import com.osfans.trime.util.InputMethodUtils
+ import com.osfans.trime.util.appContext
+-import com.osfans.trime.util.isStorageAvailable
+-import com.osfans.trime.util.requestExternalStoragePermission
+ 
+ enum class SetupPage {
+-    Permissions,
+     Enable,
+     Select,
+     ;
+ 
+     fun getStepText(context: Context) = context.getText(
+         when (this) {
+-            Permissions -> R.string.setup__step_one
+-            Enable -> R.string.setup__step_two
+-            Select -> R.string.setup__step_three
++            Enable -> R.string.setup__step_one
++            Select -> R.string.setup__step_two
+         },
+     )
+ 
+     fun getHintText(context: Context) = context.getText(
+         when (this) {
+-            Permissions -> R.string.setup__request_permission_hint
+             Enable -> R.string.setup__enable_ime_hint
+             Select -> R.string.setup__select_ime_hint
+         },
+@@ -35,7 +30,6 @@ enum class SetupPage {
+ 
+     fun getButtonText(context: Context) = context.getText(
+         when (this) {
+-            Permissions -> R.string.setup__request_permission
+             Enable -> R.string.setup__enable_ime
+             Select -> R.string.setup__select_ime
+         },
+@@ -43,14 +37,12 @@ enum class SetupPage {
+ 
+     fun getButtonAction(context: Context) {
+         when (this) {
+-            Permissions -> context.requestExternalStoragePermission()
+             Enable -> InputMethodUtils.showImeEnablerActivity(context)
+             Select -> InputMethodUtils.showImePicker()
+         }
+     }
+ 
+     fun isDone() = when (this) {
+-        Permissions -> appContext.isStorageAvailable()
+         Enable -> InputMethodUtils.checkIsTrimeEnabled()
+         Select -> InputMethodUtils.checkIsTrimeSelected()
+     }
+diff --git a/app/src/main/java/com/osfans/trime/util/Permissions.kt b/app/src/main/java/com/osfans/trime/util/Permissions.kt
+index 9101cd3..7e69fe9 100644
+--- a/app/src/main/java/com/osfans/trime/util/Permissions.kt
++++ b/app/src/main/java/com/osfans/trime/util/Permissions.kt
+@@ -6,45 +6,7 @@
+ package com.osfans.trime.util
+ 
+ import android.content.Context
+-import android.os.Environment
+-import com.hjq.permissions.OnPermissionCallback
+-import com.hjq.permissions.Permission
+-import com.hjq.permissions.XXPermissions
+-import com.osfans.trime.R
++import com.osfans.trime.data.base.DataManager
+ 
+-@Suppress("NOTHING_TO_INLINE")
+-inline fun Context.isStorageAvailable(): Boolean = XXPermissions.isGranted(this, Permission.MANAGE_EXTERNAL_STORAGE) &&
+-    Environment.getExternalStorageDirectory().absolutePath.isNotEmpty()
+-
+-fun Context.requestExternalStoragePermission() {
+-    XXPermissions
+-        .with(this)
+-        .permission(Permission.MANAGE_EXTERNAL_STORAGE)
+-        .request(
+-            object : OnPermissionCallback {
+-                override fun onGranted(
+-                    permissions: List<String>,
+-                    all: Boolean,
+-                ) {
+-                    if (all) {
+-                        toast(R.string.external_storage_permission_granted)
+-                    }
+-                }
+-
+-                override fun onDenied(
+-                    permissions: List<String>,
+-                    never: Boolean,
+-                ) {
+-                    if (never) {
+-                        toast(R.string.external_storage_permission_denied)
+-                        XXPermissions.startPermissionActivity(
+-                            this@requestExternalStoragePermission,
+-                            permissions,
+-                        )
+-                    } else {
+-                        toast(R.string.external_storage_permission_denied)
+-                    }
+-                }
+-            },
+-        )
+-}
++fun Context.isStorageAvailable(): Boolean =
++    DataManager.userDataDir.run { isDirectory && canWrite() }
+diff --git a/app/src/main/java/com/osfans/trime/worker/CloudSync.kt b/app/src/main/java/com/osfans/trime/worker/CloudSync.kt
+new file mode 100644
+index 0000000..382b5d3
+--- /dev/null
++++ b/app/src/main/java/com/osfans/trime/worker/CloudSync.kt
+@@ -0,0 +1,306 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++package com.osfans.trime.worker
++
++import android.content.Context
++import android.util.AtomicFile
++import androidx.work.*
++import com.osfans.trime.core.Rime
++import com.osfans.trime.core.RimeMessage
++import com.osfans.trime.daemon.RimeDaemon
++import com.osfans.trime.daemon.RimeSession
++import com.osfans.trime.data.base.DataManager
++import com.osfans.trime.data.userdict.UserDictManager
++import kotlinx.coroutines.*
++import kotlinx.coroutines.flow.filterIsInstance
++import kotlinx.coroutines.flow.first
++import kotlinx.coroutines.sync.Mutex
++import kotlinx.coroutines.sync.withLock
++import org.json.JSONObject
++import java.io.File
++import java.io.IOException
++import java.net.URL
++import java.security.MessageDigest
++import java.security.SecureRandom
++import java.text.SimpleDateFormat
++import java.util.Date
++import java.util.Locale
++import java.util.concurrent.TimeUnit
++import javax.net.ssl.HttpsURLConnection
++
++class CloudSync(context: Context, args: WorkerParameters) : CoroutineWorker(context, args) {
++    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
++        gate.withLock {
++            val context = applicationContext
++            val settings = prefs(context)
++            if (!settings.getBoolean("enabled", false)) return@withLock Result.success()
++            try {
++                val ok = Client(context).synchronize()
++                if (ok) Result.success() else if (runAttemptCount < 5) Result.retry() else Result.failure()
++            } catch (e: CancellationException) {
++                throw e
++            } catch (e: Exception) {
++                val reason = when (e) {
++                    is SyncIssue -> e.message
++                    is javax.net.ssl.SSLException -> "证书校验失败"
++                    is IOException -> "连接或文件读写失败"
++                    else -> "同步暂时不可用"
++                }
++                settings.edit().putString("status", "$reason，稍后重试").apply()
++                if (runAttemptCount < 5) Result.retry() else Result.failure()
++            }
++        }
++    }
++
++    companion object {
++        private val gate = Mutex()
++        private const val PERIODIC = "zrm17-cloud-periodic"
++        private const val NOW = "zrm17-cloud-now"
++        @Volatile var keyboardVisible = false
++        private val network = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED)
++            .setRequiresStorageNotLow(true).build()
++
++        fun prefs(context: Context) = context.getSharedPreferences("rime-cloud-v2", Context.MODE_PRIVATE)
++
++        fun profile(context: Context) = prefs(context).getString("profile", null)?.let {
++            runCatching { HubProfile.parse(it) }.getOrNull()
++        }
++
++        fun configure(context: Context, profile: HubProfile?) {
++            check(!gate.isLocked && !prefs(context).getBoolean("enabled", false))
++            prefs(context).edit().clear().putString("profile", profile?.encoded).apply()
++        }
++
++        fun setEnabled(context: Context, value: Boolean) {
++            if (value && profile(context) == null) return
++            prefs(context).edit().putBoolean("enabled", value)
++                .putString("status", if (value) "等待网络连接" else "已关闭").apply()
++            val wm = WorkManager.getInstance(context)
++            if (value) {
++                wm.enqueueUniquePeriodicWork(PERIODIC, ExistingPeriodicWorkPolicy.KEEP,
++                    PeriodicWorkRequestBuilder<CloudSync>(30, TimeUnit.MINUTES)
++                        .setInitialDelay(30, TimeUnit.MINUTES).setConstraints(network).build())
++                now(context)
++            } else {
++                wm.cancelUniqueWork(PERIODIC)
++                wm.cancelUniqueWork(NOW)
++            }
++        }
++
++        fun now(context: Context) {
++            if (!prefs(context).getBoolean("enabled", false) || gate.isLocked) return
++            prefs(context).edit().putString("status", "等待同步，离线时联网后继续").apply()
++            WorkManager.getInstance(context).enqueueUniqueWork(NOW, ExistingWorkPolicy.REPLACE,
++                OneTimeWorkRequestBuilder<CloudSync>().setConstraints(network)
++                    .setBackoffCriteria(BackoffPolicy.LINEAR, 30, TimeUnit.SECONDS).build())
++        }
++    }
++
++    private class SyncIssue(message: String) : IOException(message)
++
++    private class Client(val context: Context) {
++        private val prefs = prefs(context)
++        private val root = DataManager.userDataDir
++        private val idPattern = Regex("[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
++        private val name = "my_rime_ice.userdb.txt"
++        private val database = File(root, "my_rime_ice.userdb")
++        private val id: String
++        private val sync: File
++        private val max = 4 * 1024 * 1024
++        private val key: String
++        private val hub = profile(context) ?: throw SyncIssue("请先配置 HTTPS 服务器")
++        private val factory by lazy { hub.socketFactory() }
++
++        init {
++            val installation = File(root, "installation.yaml")
++            if (!installation.isFile) throw SyncIssue("请先完成同文部署")
++            val lines = installation.readLines()
++            fun field(k: String) = lines.firstOrNull { it.startsWith("$k:") }
++                ?.substringAfter(':')?.trim()?.trim('"', '\'').orEmpty()
++            id = field("installation_id")
++            if (!idPattern.matches(id)) throw SyncIssue("本机词库标识无效")
++            val custom = field("sync_dir")
++            sync = if (custom.isEmpty()) File(root, "sync") else File(custom)
++            if (!sync.isAbsolute) throw SyncIssue("同步目录需要绝对路径")
++            val credential = AtomicFile(File(context.noBackupFilesDir, "hub-device-" + hub.scope))
++            if (!credential.baseFile.exists()) {
++                val bytes = ByteArray(32).also { SecureRandom().nextBytes(it) }
++                val out = credential.startWrite()
++                try {
++                    out.write(hex(bytes).toByteArray())
++                    credential.finishWrite(out)
++                } catch (e: Exception) {
++                    credential.failWrite(out)
++                    throw e
++                }
++            }
++            key = credential.readFully().toString(Charsets.US_ASCII)
++            require(Regex("[a-f0-9]{64}").matches(key))
++        }
++
++        private fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it) }
++        private fun sha(s: String) = hex(MessageDigest.getInstance("SHA-256").digest(s.toByteArray()))
++        private fun status(s: String) = prefs.edit().putString("status", s).apply()
++
++        private fun post(route: String, data: JSONObject): JSONObject {
++            if (!prefs.getBoolean("enabled", false) || prefs.getString("profile", null) != hub.encoded) throw CancellationException()
++            val conn = URL(hub.url + "/v1/$route").openConnection() as HttpsURLConnection
++            try {
++                factory?.let { conn.sslSocketFactory = it }
++                conn.connectTimeout = 10000
++                conn.readTimeout = 30000
++                conn.instanceFollowRedirects = false
++                conn.useCaches = false
++                conn.requestMethod = "POST"
++                conn.setRequestProperty("Authorization", "Bearer $key")
++                conn.setRequestProperty("Content-Type", "application/json")
++                conn.doOutput = true
++                val bytes = data.toString().toByteArray()
++                conn.setFixedLengthStreamingMode(bytes.size)
++                conn.outputStream.use { it.write(bytes) }
++                when (conn.responseCode) {
++                    200, 202 -> Unit
++                    401, 403, 409 -> throw SyncIssue("请核对设备授权")
++                    413 -> throw SyncIssue("词库超过同步大小限制")
++                    else -> throw SyncIssue("服务器未接受请求 " + conn.responseCode)
++                }
++                if (conn.contentLength !in 1..(max * 7)) throw SyncIssue("响应长度异常")
++                return JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
++            } finally {
++                conn.disconnect()
++            }
++        }
++
++        private suspend fun nativeSync(rime: RimeSession) = coroutineScope {
++            waitForMaintenance()
++            if (keyboardVisible || rime.runOnReady { getRawInput().isNotEmpty() }) {
++                throw SyncIssue("请先收起键盘")
++            }
++            if (DataManager.userDataDir != root) throw SyncIssue("词库目录已改变")
++            val flow = rime.runOnReady { messageFlow }
++            val completed = async(start = CoroutineStart.UNDISPATCHED) {
++                flow.filterIsInstance<RimeMessage.DeployMessage>()
++                    .first { it.data != RimeMessage.DeployMessage.State.Start }.data
++            }
++            try {
++                if (!rime.runOnReady { syncUserData() }) throw SyncIssue("本地词库正忙")
++                val result = withTimeoutOrNull(45000) { completed.await() }
++                if (result != RimeMessage.DeployMessage.State.Success) {
++                    throw SyncIssue(if (result == null) "本地同步超时" else "本地词库合并失败")
++                }
++            } finally {
++                completed.cancel()
++            }
++        }
++
++        private suspend fun waitForMaintenance() {
++            if (!Rime.maintenanceActive) return
++            status("等待同文部署完成")
++            withTimeoutOrNull(90000) {
++                while (Rime.maintenanceActive) delay(300)
++                true
++            } ?: throw SyncIssue("部署仍在进行")
++        }
++
++        private fun snapshot(): String? {
++            val own = File(File(sync, id), name)
++            if (!own.exists()) return null
++            if (own.length() !in 1..max.toLong()) throw SyncIssue("本地快照大小异常")
++            val data = own.readText()
++            if (!data.lineSequence().contains("#@/user_id\t$id") ||
++                !data.lineSequence().contains("#@/db_name\tmy_rime_ice")) throw SyncIssue("本地快照不匹配")
++            return data
++        }
++
++        private fun receive(peers: JSONObject): Boolean {
++            var changed = false
++            val expected = mutableSetOf<String>()
++            for (other in peers.keys()) {
++                if (other == id || "hub-peer-$other" == id || !idPattern.matches(other)) throw SyncIssue("云端标识异常")
++                val text = peers.getString(other)
++                if (text.toByteArray().size > max || !text.lineSequence().contains("#@/user_id\t$other") ||
++                    !text.lineSequence().contains("#@/db_name\tmy_rime_ice")) throw SyncIssue("云端快照校验失败")
++                val dir = File(sync, "hub-peer-$other")
++                expected.add(dir.name)
++                if (dir.canonicalFile.parentFile != sync.canonicalFile) throw SyncIssue("合并目录无效")
++                val file = File(dir, name)
++                if (file.isFile && file.readText() == text) continue
++                if (!dir.isDirectory && !dir.mkdirs()) throw SyncIssue("无法创建合并目录")
++                val tmp = File(dir, ".$name.part")
++                tmp.writeText(text)
++                if (!tmp.renameTo(file)) throw SyncIssue("无法暂存快照")
++                changed = true
++            }
++            for (old in prefs.getStringSet("peers-$id", emptySet()).orEmpty() - expected) {
++                if (old != id && old.startsWith("hub-peer-") && idPattern.matches(old.removePrefix("hub-peer-"))) {
++                    File(File(sync, old), name).delete()
++                }
++            }
++            prefs.edit().putStringSet("peers-$id", expected).apply()
++            return changed
++        }
++
++        suspend fun synchronize(): Boolean {
++            val fingerprint = sha(key).take(16).uppercase().chunked(4).joinToString("-")
++            prefs.edit().putString("fingerprint", fingerprint).apply()
++            status("正在核对设备授权")
++            if (!post("pair", JSONObject().put("id", id)).getBoolean("approved")) {
++                status("请在词库管理页允许此设备，再点这里同步")
++                return false
++            }
++            status("正在导出本机学习词")
++            val session = RimeDaemon.createSession("RimeCloudSync")
++            try {
++                // A fresh installation has no LevelDB. Rime cannot export it until it exists.
++                session.runOnReady { isReady }
++                waitForMaintenance()
++                if (database.exists()) nativeSync(session)
++                var text = snapshot()
++                var base = prefs.getString("base-$id", "").orEmpty()
++                var saved = false
++                var peers = 0
++                for (attempt in 0..2) {
++                    currentCoroutineContext().ensureActive()
++                    status("正在同步自托管词库")
++                    val request = JSONObject().put("id", id).put("base", base)
++                    if (text != null) request.put("snapshot", text)
++                    val response = post("sync", request)
++                    base = response.getString("base")
++                    val incoming = response.getJSONObject("peers")
++                    peers = incoming.length()
++                    val conflict = response.getBoolean("merge")
++                    saved = response.getBoolean("saved")
++                    if (!conflict && saved && text != null && base != sha(text) && peers == 0)
++                        throw SyncIssue("云端回执不一致")
++                    val changed = receive(incoming)
++                    if (!changed && !conflict && (database.exists() || peers == 0)) break
++                    status("正在合并云端词库")
++                    if (!database.exists() && peers > 0) {
++                        waitForMaintenance()
++                        val source = File(File(sync, "hub-peer-" + incoming.keys().next()), name)
++                        if (keyboardVisible || session.runOnReady { getRawInput().isNotEmpty() })
++                            throw SyncIssue("请先收起键盘")
++                        if (!database.exists() && !UserDictManager.restoreUserDict(source.absolutePath))
++                            throw SyncIssue("新设备首次恢复失败")
++                    }
++                    nativeSync(session)
++                    val merged = snapshot()
++                    if (!conflict && merged == text) break
++                    if (attempt == 2 || merged == null) throw SyncIssue("等待本地词库合并")
++                    text = merged
++                }
++                val positive = Regex("""\bc=[1-9]\d*\b""")
++                val count = text?.lineSequence()?.count {
++                    !it.startsWith("#") && positive.containsMatchIn(it.substringAfterLast('\t'))
++                } ?: 0
++                val stamp = SimpleDateFormat("MM-dd HH:mm", Locale.CHINA).format(Date())
++                if (!saved && (peers > 0 || text != null)) throw SyncIssue("未收到云端保存确认")
++                prefs.edit().putString("base-$id", base).putString("last",
++                    if (saved) "$stamp 已同步 · 有效词条 $count 条" else "$stamp 已连接，尚无学习词").apply()
++                status("点击立即同步")
++                return true
++            } finally {
++                RimeDaemon.destroySession("RimeCloudSync")
++            }
++        }
++    }
++}
+diff --git a/app/src/main/java/com/osfans/trime/worker/HubProfile.kt b/app/src/main/java/com/osfans/trime/worker/HubProfile.kt
+new file mode 100644
+index 0000000..2cbc607
+--- /dev/null
++++ b/app/src/main/java/com/osfans/trime/worker/HubProfile.kt
+@@ -0,0 +1,63 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++package com.osfans.trime.worker
++
++import java.net.URI
++import java.security.KeyStore
++import java.security.MessageDigest
++import java.security.cert.CertificateFactory
++import java.security.cert.X509Certificate
++import java.util.Locale
++import javax.net.ssl.SSLContext
++import javax.net.ssl.SSLSocketFactory
++import javax.net.ssl.TrustManagerFactory
++import org.json.JSONObject
++
++/** An origin and optional public certificate. Profiles never contain device credentials. */
++class HubProfile private constructor(val url: String, val certificate: String) {
++    val encoded: String get() = JSONObject().put("url", url).apply {
++        if (certificate.isNotEmpty()) put("certificate", certificate)
++    }.toString()
++
++    val scope: String by lazy {
++        MessageDigest.getInstance("SHA-256").digest(encoded.toByteArray()).joinToString("") { "%02x".format(it) }
++    }
++
++    private fun parseCertificate(): X509Certificate {
++        require(Regex("""-----BEGIN CERTIFICATE-----[a-zA-Z0-9+/=\s]+-----END CERTIFICATE-----""").matches(certificate))
++        return certificate.byteInputStream().use {
++            (CertificateFactory.getInstance("X.509").generateCertificate(it) as X509Certificate).apply {
++                checkValidity()
++            }
++        }
++    }
++
++    fun socketFactory(): SSLSocketFactory? {
++        if (certificate.isEmpty()) return null // Keep Android's normal trust store and hostname checks.
++        val store = KeyStore.getInstance(KeyStore.getDefaultType())
++        store.load(null)
++        store.setCertificateEntry("server", parseCertificate())
++        val managers = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
++        managers.init(store)
++        return SSLContext.getInstance("TLS").apply { init(null, managers.trustManagers, null) }.socketFactory
++    }
++
++    companion object {
++        const val MAX_BYTES = 16384
++
++        fun parse(value: String): HubProfile {
++            require(value.length in 1..MAX_BYTES)
++            val input = value.trim()
++            val json = if (input.startsWith("{")) JSONObject(input) else null
++            if (json != null) require(json.keys().asSequence().all { it == "url" || it == "certificate" })
++            val raw = json?.getString("url") ?: input
++            require(Regex("""https://[a-zA-Z0-9.\-:\[\]]+/?""", RegexOption.IGNORE_CASE).matches(raw))
++            val uri = URI(raw)
++            require(!uri.host.isNullOrEmpty() && !uri.rawAuthority.endsWith(":"))
++            require(uri.port == -1 || uri.port in 1..65535)
++            val host = uri.host.lowercase(Locale.ROOT)
++            val origin = "https://" + host + (if (uri.port in listOf(-1, 443)) "" else ":" + uri.port)
++            val cert = json?.optString("certificate", "")?.trim()?.replace("\r\n", "\n").orEmpty()
++            return HubProfile(origin, cert).apply { if (cert.isNotEmpty()) parseCertificate() }
++        }
++    }
++}
+diff --git a/app/src/main/res/values/zrm17.xml b/app/src/main/res/values/zrm17.xml
+new file mode 100644
+index 0000000..854de07
+--- /dev/null
++++ b/app/src/main/res/values/zrm17.xml
+@@ -0,0 +1,3 @@
++<resources>
++    <string name="app_name_zrm17">同文17键（说点啥）</string>
++</resources>
+diff --git a/build.gradle.kts b/build.gradle.kts
+index 412a652..1f07d11 100644
+--- a/build.gradle.kts
++++ b/build.gradle.kts
+@@ -19,12 +19,4 @@ plugins {
+     alias(libs.plugins.kotlin.serialization) apply false
+     alias(libs.plugins.kotlin.parcelize) apply false
+     alias(libs.plugins.kotlin.android) apply false
+-    alias(libs.plugins.spotless)
+-}
+-
+-spotless {
+-    kotlin {
+-        target("**/*.kt", "**/*.kts")
+-        ktlint("1.7.1")
+-    }
+ }
+diff --git a/gradle/wrapper/gradle-wrapper.properties b/gradle/wrapper/gradle-wrapper.properties
+index 317a32c..8659bb8 100644
+--- a/gradle/wrapper/gradle-wrapper.properties
++++ b/gradle/wrapper/gradle-wrapper.properties
+@@ -1,7 +1,7 @@
+ distributionBase=GRADLE_USER_HOME
+ distributionPath=wrapper/dists
+-distributionUrl=https\://services.gradle.org/distributions/gradle-9.5.1-all.zip
+-networkTimeout=10000
++distributionUrl=https\://services.gradle.org/distributions/gradle-9.5.1-bin.zip
++networkTimeout=60000
+ validateDistributionUrl=true
+ zipStoreBase=GRADLE_USER_HOME
+ zipStorePath=wrapper/dists
+diff --git a/settings.gradle.kts b/settings.gradle.kts
+index 41aa131..18a74cc 100644
+--- a/settings.gradle.kts
++++ b/settings.gradle.kts
+@@ -3,8 +3,10 @@
+ // SPDX-License-Identifier: GPL-3.0-or-later
+ 
+ pluginManagement {
+-    includeBuild("build-logic")
+     repositories {
++        maven("https://maven.aliyun.com/repository/google") { content { includeGroupByRegex("com[.]android.*"); includeGroupByRegex("androidx[.].*"); includeGroupByRegex("com[.]google[.]android.*"); includeGroupByRegex("com[.]google[.]testing.*") } }
++        maven("https://maven.aliyun.com/repository/central")
++        maven("https://maven.aliyun.com/repository/gradle-plugin")
+         gradlePluginPortal()
+         google()
+         mavenCentral()
+@@ -14,6 +16,8 @@ pluginManagement {
+ dependencyResolutionManagement {
+     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+     repositories {
++        maven("https://maven.aliyun.com/repository/google") { content { includeGroupByRegex("com[.]android.*"); includeGroupByRegex("androidx[.].*"); includeGroupByRegex("com[.]google[.]android.*"); includeGroupByRegex("com[.]google[.]testing.*") } }
++        maven("https://maven.aliyun.com/repository/central")
+         google()
+         mavenCentral()
+         maven("https://jitpack.io")

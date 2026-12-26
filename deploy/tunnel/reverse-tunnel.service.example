@@ -1,0 +1,35 @@
+#自托管服务器主动连往公网 VPS（中转节点）的受限 SSH 反向隧道 systemd 服务示例
+#
+# 1. 在自托管服务器上生成专用无密码 Ed25519 密钥（切勿复用其他机器的密钥）：
+#    ssh-keygen -t ed25519 -N "" -f /etc/rime-tunnel/id_ed25519 -C "origin-rime-voice-tunnel"
+#
+# 2. 将公钥追加到中转服务器的受限用户的 ~/.ssh/authorized_keys，并加上最小权限限制：
+#    restrict,port-forwarding,permitlisten="127.0.0.1:18781",command="/bin/false" ssh-ed25519 AAAA... origin-rime-voice-tunnel
+#    （若确定需要在公网 VPS 放开 /dav/*，才将 permitlisten 改为 "127.0.0.1:18781 127.0.0.1:18780" 并取消下面对应 -R 注释）
+#
+# 3. 将本文件复制为 /etc/systemd/system/reverse-tunnel.service，替换占位符后启用：
+#    systemctl daemon-reload && systemctl enable --now reverse-tunnel.service
+
+[Unit]
+Description=Restricted outbound reverse SSH tunnel from自托管服务器to HK relay (voice-asr)
+After=network-online.target
+Wants=network-online.target
+
+# 如确定需要在纯 IPv4 回退入口同步词库，请在下面的 ExecStart 中追加：
+#   -R 127.0.0.1:18780:127.0.0.1:8780
+[Service]
+Type=simple
+ExecStart=/usr/bin/ssh -NT \
+  -i /etc/rime-tunnel/id_ed25519 \
+  -o BatchMode=yes \
+  -o ExitOnForwardFailure=yes \
+  -o ServerAliveInterval=30 \
+  -o ServerAliveCountMax=3 \
+  -o StrictHostKeyChecking=accept-new \
+  -R 127.0.0.1:18781:127.0.0.1:8781 \
+  tunnel-user@relay.example.com
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

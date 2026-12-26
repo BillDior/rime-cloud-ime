@@ -1,0 +1,21 @@
+# encoding: utf-8
+# 安卓端同文输入法 (Trime) 全局配置
+# 主方案：zrm_17key（自然码 17 键合键），点「拼」一键在 zrm_17key ↔ t9_pinyin（九键全拼）间显式互切
+# 外接蓝牙/USB 键盘时可切到 double_pinyin（标准 26 键自然码双拼）。
+patch:
+  schema_list:
+    - schema: zrm_17key       # 主力：自然码 17 键双拼
+    - schema: t9_pinyin       # 切换：雾凇九键全拼（保留九键不切 26 键）
+    - schema: rime_ice        # 备用：雾凇 26 键全拼
+    - schema: double_pinyin   # 备用：标准 26 键自然码双拼（外接键盘）
+
+  menu/page_size: 9
+
+  # Control+Shift+1 由各方案 key_binder 显式绑定 select 目标（避开 .next 的 MRU 行为），确保「拼」键稳定互切
+  # Shift+F9 仅在组词时映射为 Escape，防止上滑全删时向系统透传 Escape 收起输入框
+  "key_binder/bindings/+":
+    - { when: always, accept: Control+Shift+1, select: zrm_17key }
+    - { when: composing, accept: Shift+F9, send: Escape }
+  switcher/hotkeys:
+    - F4
+    - Control+grave

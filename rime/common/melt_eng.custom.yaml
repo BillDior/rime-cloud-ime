@@ -1,0 +1,6 @@
+# encoding: utf-8
+# 英文次翻译器补丁：对齐自然码双拼（rime-ice 标准补丁）。
+# 注意：17 键专用英文次翻译器使用独立的 melt_eng_17key.schema.yaml，避免影响桌面 26 键。
+patch:
+  "speller/algebra":
+    __include: melt_eng.schema.yaml:/algebra_double_pinyin

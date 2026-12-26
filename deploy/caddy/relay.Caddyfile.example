@@ -1,0 +1,57 @@
+# 公网 VPS（如中转节点）Caddy 回退反代示例（收口加固版）
+# 当手机处于纯 IPv4 Wi-Fi / 非 5G 环境、无法 IPv6 直连自托管服务器时提供回退。
+#
+# 安全边界：
+#   1. 绝不在公网回退入口暴露 Web UI（/）和管理 API（/api/*）。
+#   2. 默认只放行语音转写接口（/v1/audio/transcriptions），隔离 RIME_HUB_TOKEN。
+#   3. 通过自托管服务器主动打出的受限 SSH 反向隧道（127.0.0.1:18781）回源；
+#      若改用 Tailscale ACL，可将 127.0.0.1:18781 改为受限的 tag:origin 地址，见 deploy/tunnel/tailscale-acl.example.json。
+#
+# 将 rime-fallback.example.com 替换为你的真实域名。
+
+rime-fallback.example.com {
+    request_body {
+        max_size 10MB
+    }
+
+    # 明确屏蔽管理后台与管理 API（仅限家里 LAN / 5G IPv6 直连访问）
+    handle / {
+        respond 404
+    }
+    handle /index.html {
+        respond 404
+    }
+    handle /api/* {
+        respond 404
+    }
+
+    # 语音转文字接口（必须配合强随机 ASR_API_KEY）
+    handle /v1/audio/transcriptions {
+        reverse_proxy 127.0.0.1:18781 {
+            transport http {
+                dial_timeout 5s
+                response_header_timeout 30s
+            }
+        }
+    }
+
+    # 可选健康检查探针（不返回敏感信息）
+    handle /health {
+        reverse_proxy 127.0.0.1:18781
+    }
+
+    # 可选：若必须在纯 IPv4 外网同步词库，取消下方注释并同步开启 18780 反向转发。
+    # 若仅在家 / 5G IPv6 下同步词库，保持注释即可让中转服务器 完全接触不到 RIME_HUB_TOKEN 与词库快照。
+    # handle /dav/* {
+    #     reverse_proxy 127.0.0.1:18780 {
+    #         transport http {
+    #             dial_timeout 5s
+    #             response_header_timeout 30s
+    #         }
+    #     }
+    # }
+
+    handle {
+        respond 404
+    }
+}

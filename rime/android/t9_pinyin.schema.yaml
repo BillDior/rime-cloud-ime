@@ -1,0 +1,100 @@
+# Rime schema
+# encoding: utf-8
+#
+# 安卓同文输入法 (Trime) 专用：雾凇九键全拼方案（纯原生引擎，无仓输入法 t9_processor 依赖）
+# 与 zrm_17key / rime_ice / double_pinyin 共享 dictionary: my_rime_ice，共用一份 userdb。
+
+__include: rime_ice.schema.yaml:/
+
+schema:
+  schema_id: t9_pinyin
+  name: "九键全拼"
+  version: "1"
+  author:
+    - "Based on rime-ice t9 (Dvel)"
+  description: |
+    雾凇拼音 · 安卓 Trime 原生九键全拼方案（一键与自然码17键互切）
+  dependencies:
+    - melt_eng
+    - radical_pinyin
+
+engine:
+  processors:
+    - lua_processor@*select_character
+    - ascii_composer
+    - recognizer
+    - key_binder
+    - speller
+    - punctuator
+    - selector
+    - navigator
+    - express_editor
+  segmentors:
+    - ascii_segmentor
+    - matcher
+    - abc_segmentor
+    - punct_segmentor
+    - fallback_segmentor
+  translators:
+    - punct_translator
+    - script_translator
+    - lua_translator@*date_translator
+    - lua_translator@*lunar
+    - lua_translator@*uuid
+    - lua_translator@*unicode
+    - lua_translator@*number_translator
+    - lua_translator@*calc_translator
+    - lua_translator@*force_gc
+  filters:
+    - simplifier@emoji
+    - simplifier@traditionalize
+    - uniquifier
+
+translator:
+  dictionary: my_rime_ice
+  prism: t9_pinyin
+  spelling_hints: 100
+  always_show_comments: true
+  comment_format: []
+  preedit_format: []
+
+punctuator:
+  half_shape:
+    "1": [1, "@", ".", "/", ":", "_", "-", "#"]
+    "@": [1, "@", "！", "：", "、", "……", "～"]
+    "#": [0, "#", "$", "%", "^", "&", "*", "(", ")"]
+
+key_binder:
+  import_preset: default
+  bindings:
+    - { when: has_menu, accept: "1", send: apostrophe }
+    - { when: composing, accept: Shift+F9, send: Escape }
+    - { when: always, accept: Control+Shift+1, select: zrm_17key }
+
+speller:
+  alphabet: "zyxwvutsrqponmlkjihgfedcbaZYXWVUTSRQPONMLKJIHGFEDCBA9876543210'"
+  initials: "zyxwvutsrqponmlkjihgfedcbaZYXWVUTSRQPONMLKJIHGFEDCBA9876543210"
+  delimiter: " '"
+  algebra:
+    # 超级简拼
+    - abbrev/^([a-z]).+$/$1/
+    - abbrev/^([zcs]h).+$/$1/
+    - derive/^([nl])ve$/$1ue/
+    - derive/^([jqxy])u/$1v/
+    - derive/un$/uen/
+    - derive/ui$/uei/
+    - derive/iu$/iou/
+    - derive/([aeiou])ng$/$1gn/
+    - derive/([dtngkhrzcs])o(u|ng)$/$1o/
+    - derive/ong$/on/
+    - derive/ao$/oa/
+    - derive/([iu])a(o|ng?)$/a$1$2/
+    # 九宫格数字映射
+    - derive/[abc]/2/
+    - derive/[def]/3/
+    - derive/[ghi]/4/
+    - derive/[jkl]/5/
+    - derive/[mno]/6/
+    - derive/[pqrs]/7/
+    - derive/[tuv]/8/
+    - derive/[wxyz]/9/

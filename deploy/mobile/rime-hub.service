@@ -1,0 +1,29 @@
+[Unit]
+Description=Rime dictionary sync and private management
+After=network.target
+
+[Service]
+User=rime-hub
+Group=rime-hub
+WorkingDirectory=/opt/rime-hub
+ExecStart=/usr/bin/python3 -EBs /opt/rime-hub/mobile.py
+UMask=0077
+NoNewPrivileges=true
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/rime-hub /var/lib/rime-admin /var/lib/rime-export
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_UNIX
+CapabilityBoundingSet=
+LimitCORE=0
+MemoryMax=200M
+TasksMax=40
+Restart=on-failure
+RestartSec=4
+
+[Install]
+WantedBy=multi-user.target

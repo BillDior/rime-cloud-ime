@@ -1,0 +1,6 @@
+# encoding: utf-8
+# 部件拆字反查补丁：对齐自然码双拼拼写运算（rime-ice 标准补丁）。
+# 若上游 radical_pinyin 版本不含 algebra_double_pinyin 锚点，可在 build_bundle.py 中核对上游。
+patch:
+  "speller/algebra":
+    __include: radical_pinyin.schema.yaml:/algebra_double_pinyin

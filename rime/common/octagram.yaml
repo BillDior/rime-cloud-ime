@@ -1,0 +1,14 @@
+# Octagram 语言模型补丁片段（由 scripts/build_bundle.py 在存在 .gram 模型时自动启用）
+# 未下载 wanxiang-lts-zh-hans.gram 时不会生效，避免部署报错。
+# 下载方法：python scripts/fetch_upstream.py --with-grammar
+
+octagram:
+  __patch:
+    grammar:
+      language: wanxiang-lts-zh-hans
+      collocation_max_length: 5
+      collocation_min_length: 2
+    translator:
+      contextual_suggestions: true
+      max_homophones: 7
+      max_homographs: 7

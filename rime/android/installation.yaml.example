@@ -1,0 +1,14 @@
+# encoding: utf-8
+# 复制为安卓同文输入法 (Trime 3.3+) 用户目录中的 installation.yaml
+# 默认路径：/storage/emulated/0/Android/data/com.osfans.trime/files/rime/installation.yaml
+#
+# 注意：不要将真实 installation.yaml 提交到 Git。
+
+distribution_code_name: Trime
+distribution_name: "同文输入法"
+installation_id: "android-fold"
+
+# APP_STORAGE（应用专属存储空间）模式下，Android 分区存储不允许直接写 /sdcard/rime_sync；
+# 因此必须指向应用专属目录内的 sync 子目录。
+# 如配合 FolderSync / Syncthing 与 自托管服务器 rime-hub /dav/ 同步，可在 Trime 设置开启「从外部存储同步」或授予文件管理权限后指向外部同步目录。
+sync_dir: "/storage/emulated/0/Android/data/com.osfans.trime/files/rime/sync"

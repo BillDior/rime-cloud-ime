@@ -1,0 +1,7 @@
+# encoding: utf-8
+# 自然码双拼补丁（桌面 26 键 / 安卓外接键盘）：
+# 统一挂载共享词库 my_rime_ice，保持与全拼/17键共享同一份用户词库（my_rime_ice.userdb）。
+patch:
+  "translator/dictionary": my_rime_ice
+  "translator/prism": double_pinyin
+  "custom_phrase/user_dict": custom_phrase_double

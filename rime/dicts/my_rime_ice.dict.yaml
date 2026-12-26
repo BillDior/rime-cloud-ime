@@ -1,0 +1,22 @@
+# Rime dictionary
+# encoding: utf-8
+#
+# 统一封装词库：librime 不递归展开 import_tables，
+# 因此必须在此直接列出 rime_ice 的所有 cn_dicts 子词库 + 自维护 my_custom。
+# 三个方案（zrm_17key / double_pinyin / rime_ice）统一设置
+#   translator/dictionary: my_rime_ice
+# 这样既不改动上游 rime_ice.dict.yaml（方便升级），
+# 又能让桌面端与安卓端、双拼与全拼完全共享同一份 my_rime_ice.userdb！
+---
+name: my_rime_ice
+version: "2026.01.01"
+sort: by_weight
+import_tables:
+  - cn_dicts/8105     # 字表
+  - cn_dicts/41448    # 扩展大字集
+  - cn_dicts/base     # 基础词库
+  - cn_dicts/ext      # 扩展词库
+  - cn_dicts/tencent  # 腾讯词向量（大词库）
+  - cn_dicts/others   # 一些杂项
+  - my_custom         # 自维护个人词库
+...

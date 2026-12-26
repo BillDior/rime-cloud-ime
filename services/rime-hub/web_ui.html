@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Rime Hub · 云端词库管理</title>
+  <style>
+    :root {
+      --bg: #f5f6f8;
+      --card: #ffffff;
+      --border: #dfe3e8;
+      --text: #1c2430;
+      --muted: #667085;
+      --accent: #d46700;
+      --accent-soft: #fff3e6;
+      --danger: #d92d20;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #14161a;
+        --card: #1d2026;
+        --border: #2f3540;
+        --text: #eef1f5;
+        --muted: #98a2b3;
+        --accent: #ff8c2e;
+        --accent-soft: #312316;
+        --danger: #f97066;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .wrap { max-width: 960px; margin: 0 auto; padding: 16px; }
+    header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+    h1 { font-size: 20px; margin: 0; }
+    .token-bar { display: flex; gap: 8px; align-items: center; }
+    input, button {
+      font: inherit;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+    }
+    button { cursor: pointer; }
+    button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    button.danger { color: var(--danger); border-color: var(--danger); background: transparent; }
+    .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+    .tab.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      margin-bottom: 16px;
+    }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+    .row input { flex: 1 1 140px; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 500; }
+    .muted { color: var(--muted); font-size: 13px; }
+    .msg { font-size: 13px; margin: 8px 0; min-height: 18px; color: var(--accent); }
+    .hidden { display: none; }
+    @media (max-width: 600px) {
+      th:nth-child(4), td:nth-child(4) { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Rime Hub · 云端词库管理</h1>
+      <div class="token-bar">
+        <input id="token" type="password" placeholder="输入访问 Token">
+        <button class="primary" onclick="saveToken()">连接</button>
+      </div>
+    </header>
+
+    <div class="tabs">
+      <button class="tab active" data-tab="dict" onclick="switchTab('dict')">自维护词库</button>
+      <button class="tab" data-tab="phrases" onclick="switchTab('phrases')">快捷短语</button>
+      <button class="tab" data-tab="userdb" onclick="switchTab('userdb')">多端学习词</button>
+      <button class="tab" data-tab="sync" onclick="switchTab('sync')">同步状态 / 导出</button>
+    </div>
+
+    <div id="status" class="msg"></div>
+    <div id="pairing" class="card hidden">
+      <strong>设备授权</strong>
+      <button onclick="loadPairs()">刷新</button>
+      <p class="muted">请核对手机“配置 → 云词库同步”中的设备指纹。只允许你认识的设备。撤销授权会保留已上传的词库。</p>
+      <div id="members"></div>
+    </div>
+
+    <section id="tab-dict" class="card">
+      <div class="row">
+        <input id="d-word" placeholder="词条（如：软路由）">
+        <input id="d-pinyin" placeholder="拼音（空格分隔，如 ruan lu you）">
+        <input id="d-weight" type="number" value="100" style="max-width:100px">
+        <button class="primary" onclick="addDict()">添加/更新</button>
+      </div>
+      <div class="row">
+        <input id="d-q" placeholder="搜索词条或拼音..." oninput="loadDict()">
+        <button onclick="exportDict()">导出 my_custom.dict.yaml</button>
+      </div>
+      <table><thead><tr><th>词条</th><th>拼音</th><th>权重</th><th>操作</th></tr></thead><tbody id="dict-body"></tbody></table>
+    </section>
+
+    <section id="tab-phrases" class="card hidden">
+      <div class="row">
+        <input id="p-text" placeholder="短语内容">
+        <input id="p-code" placeholder="自然码简码（如 dz）">
+        <input id="p-weight" type="number" value="10" style="max-width:100px">
+        <button class="primary" onclick="addPhrase()">添加/更新</button>
+      </div>
+      <table><thead><tr><th>短语</th><th>编码</th><th>权重</th><th>操作</th></tr></thead><tbody id="phrase-body"></tbody></table>
+    </section>
+
+    <section id="tab-userdb" class="card hidden">
+      <div class="row">
+        <input id="u-q" placeholder="筛选用户学习词..." oninput="loadUserdb()">
+        <button onclick="loadUserdb()">刷新</button>
+      </div>
+      <p class="muted">“提升”会写入 my_custom.dict.yaml；“拉黑”会写入黑名单并在同步快照中标记 c=-1 以向各端传播删除。</p>
+      <table><thead><tr><th>词条</th><th>编码</th><th>频次</th><th>设备</th><th>操作</th></tr></thead><tbody id="userdb-body"></tbody></table>
+    </section>
+
+    <section id="tab-sync" class="card hidden">
+      <p class="muted">WebDAV 同步路径：<code>/dav/</code>（HTTP Basic 任意用户名 + Token 作为密码）</p>
+      <div id="device-list"></div>
+      <div style="margin-top:12px;">
+        <button class="primary" onclick="exportDict()">下载最新 my_custom.dict.yaml</button>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const privateHub = !!document.querySelector('meta[name="rime-private"]');
+    async function loadPairs() {
+      const {pending, devices} = await (await api("/api/pair")).json();
+      const root = document.getElementById("members");
+      root.replaceChildren();
+      for (const [key, info] of [...Object.entries(pending), ...Object.entries(devices)]) {
+        const active = typeof info === "object";
+        const fingerprint = key.slice(0,16).toUpperCase().match(/.{4}/g).join("-");
+        const row = document.createElement("p");
+        row.textContent = (active ? "已授权 " : "待授权 ") + fingerprint + "　";
+        const btn = document.createElement("button");
+        btn.textContent = active ? "撤销" : "允许同步";
+        btn.onclick = async () => {
+          if (!confirm(btn.textContent + "　" + fingerprint + "？")) return;
+          await api("/api/pair", {method:"POST", headers:{"Content-Type":"application/json"},
+            body: JSON.stringify({key, action:active ? "revoke" : "approve"})});
+          loadPairs();
+        };
+        row.append(btn);
+        root.append(row);
+      }
+      if (!root.childElementCount) root.textContent = "暂无设备。在手机上开启同步后点击刷新。";
+    }
+    const TOKEN_KEY = "rime_hub_token";
+    const statusEl = document.getElementById("status");
+    const tokenInput = document.getElementById("token");
+    tokenInput.value = localStorage.getItem(TOKEN_KEY) || "";
+
+    function setMsg(msg) { statusEl.textContent = msg; }
+    function headers(extra = {}) {
+      if (privateHub) return Object.assign({"X-Rime-Admin": "1"}, extra);
+      const t = localStorage.getItem(TOKEN_KEY) || "";
+      return Object.assign({ "Authorization": "Bearer " + t }, extra);
+    }
+    async function api(url, opts = {}) {
+      opts.headers = headers(opts.headers || {});
+      const res = await fetch(url, opts);
+      if (res.status === 401) { setMsg("鉴权失败，请检查 Token"); throw new Error("unauthorized"); }
+      if (!res.ok) {
+        let err = res.statusText;
+        try { const j = await res.json(); err = j.error || err; } catch {}
+        setMsg("操作失败: " + err);
+        throw new Error(err);
+      }
+      return res;
+    }
+    function saveToken() {
+      localStorage.setItem(TOKEN_KEY, tokenInput.value.trim());
+      setMsg("已保存 Token，正在加载...");
+      loadAll();
+    }
+    function switchTab(name) {
+      document.querySelectorAll(".tab").forEach(b => b.classList.toggle("active", b.dataset.tab === name));
+      document.querySelectorAll("section").forEach(s => s.classList.toggle("hidden", s.id !== "tab-" + name));
+      if (name === "dict") loadDict();
+      if (name === "phrases") loadPhrases();
+      if (name === "userdb" || name === "sync") loadUserdb();
+    }
+    function esc(s) {
+      return String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+    }
+    async function loadDict() {
+      const q = encodeURIComponent(document.getElementById("d-q").value || "");
+      const { items } = await (await api("/api/dict?q=" + q)).json();
+      document.getElementById("dict-body").innerHTML = items.map(it =>
+        `<tr><td>${esc(it.word)}</td><td>${esc(it.pinyin)}</td><td>${it.weight}</td>` +
+        `<td><button class="danger" data-action="del-dict" data-word="${esc(it.word)}" data-pinyin="${esc(it.pinyin)}">删除</button></td></tr>`
+      ).join("") || `<tr><td colspan="4" class="muted">暂无词条</td></tr>`;
+    }
+    async function addDict() {
+      const word = document.getElementById("d-word").value.trim();
+      const pinyin = document.getElementById("d-pinyin").value.trim();
+      const weight = parseInt(document.getElementById("d-weight").value || "100", 10);
+      await api("/api/dict", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ word, pinyin: pinyin || null, weight })
+      });
+      document.getElementById("d-word").value = "";
+      document.getElementById("d-pinyin").value = "";
+      setMsg("已保存词条: " + word);
+      loadDict();
+    }
+    async function delDict(word, pinyin) {
+      await api(`/api/dict?word=${encodeURIComponent(word)}&pinyin=${encodeURIComponent(pinyin)}`, { method: "DELETE" });
+      setMsg("已删除: " + word);
+      loadDict();
+    }
+    async function exportDict() {
+      const res = await api("/api/dict/export");
+      const blob = await res.blob();
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "my_custom.dict.yaml";
+      a.click();
+      URL.revokeObjectURL(a.href);
+    }
+    async function loadPhrases() {
+      const { items } = await (await api("/api/phrases")).json();
+      document.getElementById("phrase-body").innerHTML = items.map(it =>
+        `<tr><td>${esc(it.text)}</td><td>${esc(it.code)}</td><td>${it.weight}</td>` +
+        `<td><button class="danger" data-action="del-phrase" data-text="${esc(it.text)}" data-code="${esc(it.code)}">删除</button></td></tr>`
+      ).join("") || `<tr><td colspan="4" class="muted">暂无短语</td></tr>`;
+    }
+    async function addPhrase() {
+      const text = document.getElementById("p-text").value.trim();
+      const code = document.getElementById("p-code").value.trim();
+      const weight = parseInt(document.getElementById("p-weight").value || "10", 10);
+      await api("/api/phrases", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text, code, weight })
+      });
+      document.getElementById("p-text").value = "";
+      document.getElementById("p-code").value = "";
+      setMsg("已保存短语");
+      loadPhrases();
+    }
+    async function delPhrase(text, code) {
+      await api(`/api/phrases?text=${encodeURIComponent(text)}&code=${encodeURIComponent(code)}`, { method: "DELETE" });
+      setMsg("已删除短语");
+      loadPhrases();
+    }
+    async function loadUserdb() {
+      const q = encodeURIComponent(document.getElementById("u-q").value || "");
+      const data = await (await api("/api/userdb?q=" + q)).json();
+      document.getElementById("userdb-body").innerHTML = data.items.map(it =>
+        `<tr><td>${esc(it.word)}</td><td>${esc(it.pinyin)}</td><td>${it.count}</td><td>${esc(it.devices.join(", "))}</td>` +
+        `<td><button data-action="promote" data-word="${esc(it.word)}" data-pinyin="${esc(it.pinyin)}">提升</button> ` +
+        `<button class="danger" data-action="ban" data-word="${esc(it.word)}" data-pinyin="${esc(it.pinyin)}">拉黑</button></td></tr>`
+      ).join("") || `<tr><td colspan="5" class="muted">暂无同步快照词条</td></tr>`;
+      document.getElementById("device-list").innerHTML = data.devices.map(d =>
+        `<div class="card"><strong>${esc(d.device_id)}</strong> · ${d.snapshot_count} 个快照 · 更新于 ${esc(d.updated_at || "未知")}</div>`
+      ).join("") || `<p class="muted">尚未收到设备同步快照。</p>`;
+    }
+    async function promote(word, pinyin) {
+      await api("/api/userdb/promote", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ word, pinyin, weight: 100 })
+      });
+      setMsg("已提升至自维护词库: " + word);
+    }
+    async function ban(word, pinyin) {
+      await api("/api/userdb/ban", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ word, pinyin })
+      });
+      setMsg("已拉黑并标记删除: " + word);
+      loadUserdb();
+    }
+    document.addEventListener("click", (ev) => {
+      const btn = ev.target.closest("button[data-action]");
+      if (!btn) return;
+      const action = btn.dataset.action;
+      if (action === "del-dict") delDict(btn.dataset.word, btn.dataset.pinyin);
+      if (action === "del-phrase") delPhrase(btn.dataset.text, btn.dataset.code);
+      if (action === "promote") promote(btn.dataset.word, btn.dataset.pinyin);
+      if (action === "ban") ban(btn.dataset.word, btn.dataset.pinyin);
+    });
+    function loadAll() {
+      if (privateHub) {
+        document.querySelector(".token-bar").style.display = "none";
+        document.getElementById("pairing").classList.remove("hidden");
+        document.querySelector("#tab-sync .muted").textContent = "自托管词库 · 每台设备独立保存快照";
+        document.querySelector("#tab-phrases").insertAdjacentHTML("afterbegin", "<p>此处的快捷短语仅供手动导出，手机自动同步学习词和自维护词条。</p>");
+        document.getElementById("d-pinyin").placeholder = "必填，例 ruan lu you";
+        loadPairs();
+      } else if (!localStorage.getItem(TOKEN_KEY)) return;
+      loadDict().then(() => setMsg("已连接")).catch(() => {});
+    }
+    loadAll();
+  </script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+{
+  "endpoints": [
+    "http://127.0.0.1:8781",
+    "https://rime.example.com",
+    "https://rime-fallback.example.com"
+  ],
+  "api_key": "replace-with-strong-random-asr-key",
+  "language": "auto"
+}

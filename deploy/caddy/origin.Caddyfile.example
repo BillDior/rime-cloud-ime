@@ -1,0 +1,19 @@
+#自托管服务器软路由侧 Caddy 反代示例（LAN / 5G IPv6 直连 / Tailscale）
+# 将 rime.example.com 替换为你自己的域名（AAAA 解析指向自托管服务器公网 IPv6）
+
+rime.example.com {
+    # 可选：限制最大上传体积（语音音频）
+    request_body {
+        max_size 25MB
+    }
+
+    # OpenAI 兼容语音转写接口
+    handle /v1/* {
+        reverse_proxy 127.0.0.1:8781
+    }
+
+    # Rime Hub（Web UI、词库管理 API、WebDAV 同步 /dav/*）
+    handle {
+        reverse_proxy 127.0.0.1:8780
+    }
+}

@@ -1,0 +1,65 @@
+# encoding: utf-8
+# macOS 鼠须管 (Squirrel) 外观与终端/IDE 默认英文配置
+patch:
+  style/color_scheme: mac_light
+  style/color_scheme_dark: mac_dark
+  style/text_orientation: horizontal
+  style/inline_preedit: true
+  style/inline_candidate: false
+  style/corner_radius: 10
+  style/hilited_corner_radius: 6
+  style/border_height: 4
+  style/border_width: 8
+  style/line_spacing: 6
+  style/candidate_list_layout: linear
+  style/font_face: "PingFang SC, Apple Color Emoji"
+  style/font_point: 15
+  style/label_font_point: 12
+  style/comment_font_point: 12
+
+  preset_color_schemes/mac_light:
+    name: "macOS 浅色"
+    color_space: display_p3
+    back_color: 0xFFFFFF
+    border_color: 0xE2E2E2
+    text_color: 0x1D1D1F
+    candidate_text_color: 0x1D1D1F
+    comment_text_color: 0x6E6E73
+    candidate_label_color: 0x8E8E93
+    hilited_text_color: 0x1D1D1F
+    hilited_back_color: 0xF2F2F7
+    hilited_candidate_text_color: 0xFFFFFF
+    hilited_candidate_back_color: 0xE36D00
+    hilited_comment_text_color: 0xFFE8CC
+    hilited_candidate_label_color: 0xFFE8CC
+
+  preset_color_schemes/mac_dark:
+    name: "macOS 深色"
+    color_space: display_p3
+    back_color: 0x1E1E1E
+    border_color: 0x38383A
+    text_color: 0xF5F5F7
+    candidate_text_color: 0xF5F5F7
+    comment_text_color: 0x98989D
+    candidate_label_color: 0x8E8E93
+    hilited_text_color: 0xF5F5F7
+    hilited_back_color: 0x2C2C2E
+    hilited_candidate_text_color: 0xFFFFFF
+    hilited_candidate_back_color: 0xFF8C2E
+    hilited_comment_text_color: 0xFFE8CC
+    hilited_candidate_label_color: 0xFFE8CC
+
+  # 终端与 IDE 默认切换到英文模式，减少误打中文
+  app_options:
+    com.apple.Terminal:
+      ascii_mode: true
+    com.googlecode.iterm2:
+      ascii_mode: true
+    com.mitchellh.ghostty:
+      ascii_mode: true
+    com.microsoft.VSCode:
+      ascii_mode: true
+    com.todesktop.230313mzl4w4u92:
+      ascii_mode: true
+    org.alacritty:
+      ascii_mode: true

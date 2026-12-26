@@ -1,0 +1,16 @@
+# encoding: utf-8
+# 复制为本机用户目录中的 installation.yaml，每台设备必须使用不同的 installation_id！
+# Windows (小狼毫): %APPDATA%\Rime\installation.yaml
+# macOS   (鼠须管): ~/Library/Rime/installation.yaml
+#
+# 注意：不要将真实 installation.yaml 提交到 Git。
+
+distribution_code_name: Weasel  # macOS 改为 Squirrel
+distribution_name: "小狼毫"
+installation_id: "windows-desktop"  # macOS 改为 "macos-laptop" 等唯一名称
+
+# 指向本地同步目录（通过 rclone / WebDAV / Syncthing 与 自托管服务器 rime-hub 的 /dav/ 双向同步）
+# Windows 示例（双反斜杠）:
+sync_dir: "C:\\RimeSync"
+# macOS 示例:
+# sync_dir: "/path/to/rime_sync"

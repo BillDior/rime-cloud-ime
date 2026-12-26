@@ -1,0 +1,66 @@
+# Build outputs and fetched upstream caches
+dist/
+.cache/
+models/
+
+# Environment and secrets
+.env
+*.env.local
+installation.yaml
+rime/dicts/my_contacts.dict.yaml
+rime/dicts/my_custom.dict.yaml
+rime/common/custom_phrase_double.txt
+*.apk
+*.jks
+*.keystore
+*.key
+*.p12
+*.pfx
+*.vcf
+*.tar.gz
+devices.json
+*.pem
+.local/
+.env.*
+!.env.example
+*.crt
+*.cer
+*.der
+*.bundle
+*.log
+*.userdb.*
+**/id_ed25519*
+**/id_rsa*
+**/authorized_keys
+**/known_hosts
+**/config.json
+**/rime-cloud.json
+**/profile.json
+**/local.properties
+**/local-settings.*
+*.db
+*.sqlite*
+*.bak
+*.ovpn
+*.p8
+*.mobileprovision
+
+# Rime dynamic user databases and large binary grammar models
+*.userdb/
+*.userdb.txt
+*.gram
+build/
+sync/
+trash/
+
+# Runtime data
+deploy/data/
+
+# Python / OS / archives
+__pycache__/
+*.py[cod]
+.venv/
+*.zip
+*.tar.bz2
+.DS_Store
+Thumbs.db

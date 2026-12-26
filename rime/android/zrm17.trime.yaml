@@ -1,0 +1,1291 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# encoding: utf-8
+#
+# 自然码 17 键双拼主题 v3（Trime 3.3+）
+# 视觉默认参考百度输入法 17 键紧凑风格（细灰线网格、纯白键帽、灰底白字功能条）
+# 另有 `zrm17_large.trime.yaml`（舒展大键圆角卡片版），在「键盘样式 → 选取主题」秒切无需重新部署
+#   - 竖屏/外屏 (zrm_17key): 快捷条 + 6×3 主区 + 底部标点和语音
+#   - 展开/横屏 (zrm_17key_wide): 9 列居中数字区左右分区（lock: false 合回外屏自动恢复 6 列）
+#   - 展开纯 6 列 (zrm_17key_plain): 一键切换非居中 6 列（无 landscape_keyboard 避免被强制重定向）
+#   - 切全拼 (rime_ice): 自动匹配同名 26 键全拼键盘，不干扰 17 键双拼
+#   - 语音转文字: 仅通过长按空格键触发 Trime 原生 VOICE_ASSIST
+
+config_version: "3.1"
+name: "自然码17键 (百度紧凑)"
+author: "Project-3"
+
+style:
+  auto_caps: false
+  candidate_corner_radius: 4
+  candidate_padding: 10
+  candidate_spacing: 0.0
+  candidate_text_size: 21
+  candidate_view_height: 40
+  comment_height: 12
+  comment_position: right
+  comment_text_size: 11
+  horizontal_gap: 1
+  vertical_gap: 1
+  keyboard_padding: 0
+  keyboard_padding_bottom: 4
+  keyboard_padding_land: 8
+  keyboard_padding_land_bottom: 4
+  keyboard_height: 248
+  keyboard_height_land: 244
+  key_border: 1
+  key_height: 51
+  key_width: 16.66
+  key_text_size: 24
+  key_long_text_size: 21
+  label_text_size: 19
+  symbol_text_size: 11
+  key_symbol_offset_x: 0
+  key_symbol_offset_y: 1
+  key_hint_offset_x: 0
+  key_hint_offset_y: -1
+  key_press_offset_x: 0
+  key_press_offset_y: 1
+  round_corner: 2
+  shadow_radius: 0.0
+  reset_ascii_mode_on_focus_change: false
+  enter_label_mode: 2
+  enter_labels:
+    go: 前往
+    done: 完成
+    next: 下个
+    pre: 上个
+    search: 搜索
+    send: 发送
+    default: "↵"
+
+preedit:
+  horizontal_padding: 10
+  top_start_radius: 6
+  top_end_radius: 6
+  foreground:
+    font_size: 16
+
+window:
+  insets:
+    vertical: 4
+    horizontal: 8
+  item_padding:
+    horizontal: 8
+  foreground:
+    label_font_size: 16
+    text_font_size: 20
+    comment_font_size: 13
+
+# 顶栏工具栏：Trime v3.3.13 AlwaysUi + ButtonsBarUi 渲染规则为
+# buttons[0] 固定最右侧，其余从右向左排列（ROW_REVERSE）。
+# 实际从左到右显示为：☰ | 拼 | ☺ | ⌨ | 📋 | ↻ | ⌄（语音仅保留长按空格触发）
+# ☰ 打开选项面板（简繁/选音开关/主题/方案/虚拟键盘），长按进设置
+# ⌨ 短按在「居中数字区 ↔ 纯6列17键」间双向切换，长按回默认 17 键
+tool_bar:
+  button_spacing: 8
+  back_style: "ic@arrow-left"
+  primary_button:
+    background:
+      type: CIRCLE
+      normal: 0x00000000
+      highlight: hilited_off_key_back_color
+    foreground:
+      style: "ic@menu"
+      font_size: 22
+      padding: 6
+    action: Menu_keyboard
+    long_press_action: Settings
+    size: [40, 38]
+  buttons:
+    - background:
+        type: RECTANGLE
+        corner_radius: 6
+        normal: 0x00000000
+        highlight: hilited_off_key_back_color
+      foreground:
+        style: "ic@chevron-down"
+        font_size: 22
+        padding: 6
+      action: Hide
+      size: [38, 38]
+    - background:
+        type: RECTANGLE
+        corner_radius: 6
+        normal: 0x00000000
+        highlight: hilited_off_key_back_color
+      foreground:
+        style: "ic@sync"
+        font_size: 20
+        padding: 6
+      action: Sync
+      long_press_action: Deploy
+      size: [38, 38]
+    - background:
+        type: RECTANGLE
+        corner_radius: 6
+        normal: 0x00000000
+        highlight: hilited_off_key_back_color
+      foreground:
+        style: "ic@clipboard-text-outline"
+        font_size: 20
+        padding: 6
+      action: clipboard_window
+      long_press_action: liquid_keyboard_switch
+      size: [38, 38]
+    - background:
+        type: RECTANGLE
+        corner_radius: 6
+        normal: 0x00000000
+        highlight: hilited_off_key_back_color
+      foreground:
+        style: "ic@keyboard-outline"
+        font_size: 21
+        padding: 6
+      action: Toggle_17key_layout
+      long_press_action: Keyboard_17key
+      size: [38, 38]
+    - background:
+        type: RECTANGLE
+        corner_radius: 6
+        normal: 0x00000000
+        highlight: hilited_off_key_back_color
+      foreground:
+        style: "ic@emoticon-outline"
+        font_size: 21
+        padding: 6
+      action: liquid_keyboard_emoji
+      size: [38, 38]
+    - background:
+        type: RECTANGLE
+        corner_radius: 6
+        normal: 0x00000000
+        highlight: hilited_off_key_back_color
+      foreground:
+        style: "拼"
+        font_size: 16
+        padding: 4
+      action: Schema_switch
+      long_press_action: Schema_settings
+      size: [38, 38]
+
+fallback_colors:
+  candidate_text_color: text_color
+
+preset_color_schemes:
+  default:
+    name: "百度简约·浅"
+    author: "Project-3"
+    dark_scheme: baidu_dark
+    back_color: 0xFFFFFF
+    border_color: 0xD5D9E0
+    candidate_background: 0xFFFFFF
+    candidate_border_color: 0xE5E7EB
+    candidate_separator_color: 0xFFFFFF
+    candidate_text_color: 0x111827
+    comment_text_color: 0x6B7280
+    text_color: 0x111827
+    text_back_color: 0xFFFFFF
+    hilited_text_color: 0x1D4ED8
+    hilited_back_color: 0xEEF2FF
+    hilited_candidate_text_color: 0x1D4ED8
+    hilited_candidate_back_color: 0xEEF2FF
+    hilited_candidate_button_color: 0xEEF2FF
+    hilited_comment_text_color: 0x3B82F6
+    hilited_label_color: 0x1D4ED8
+    label_color: 0x6B7280
+    key_back_color: 0xFFFFFF
+    key_border_color: 0xD5D9E0
+    key_text_color: 0x1F2937
+    key_symbol_color: 0x6B7280
+    hilited_key_back_color: 0xE5E7EB
+    hilited_key_border_color: 0xC5CAD3
+    hilited_key_text_color: 0x111827
+    hilited_key_symbol_color: 0x374151
+    off_key_back_color: 0xC1C7D0
+    off_key_border_color: 0xB5BCC6
+    off_key_text_color: 0xFFFFFF
+    off_key_symbol_color: 0xF3F4F6
+    on_key_back_color: 0x9CA3AF
+    on_key_border_color: 0x8B929E
+    on_key_text_color: 0xFFFFFF
+    on_key_symbol_color: 0xFFFFFF
+    hilited_off_key_back_color: 0xA8B0BC
+    hilited_off_key_border_color: 0x98A1AE
+    hilited_off_key_text_color: 0xFFFFFF
+    hilited_off_key_symbol_color: 0xFFFFFF
+    hilited_on_key_back_color: 0x6B7280
+    hilited_on_key_border_color: 0x4B5563
+    hilited_on_key_text_color: 0xFFFFFF
+    hilited_on_key_symbol_color: 0xFFFFFF
+    popup_back_color: 0xFFFFFF
+    popup_text_color: 0x111827
+    hilited_popup_back_color: 0x2563EB
+    hilited_popup_text_color: 0xFFFFFF
+    preview_back_color: 0xFFFFFF
+    preview_text_color: 0x111827
+    long_text_back_color: 0xFFFFFF
+    long_text_color: 0x1F2937
+    shadow_color: 0xD5D9E0
+    keyboard_back_color: 0xDCDFE4
+    liquid_keyboard_background: 0xECEEF1
+    root_background: 0xFFFFFF
+    enter_back_color: 0xB9C0CB
+    hilited_enter_back_color: 0x9FA7B4
+    enter_text_color: 0xFFFFFF
+    enter_border_color: 0xB2B9C4
+    strip_back_color: 0xADB3BC
+    hilited_strip_back_color: 0x939AA6
+    strip_text_color: 0xFFFFFF
+    strip_border_color: 0xA5ABB5
+    space_back_color: 0xFFFFFF
+    hilited_space_back_color: 0xE5E7EB
+    numpad_back_color: 0xF4F6F9
+    hilited_numpad_back_color: 0xE5E7EB
+    numpad_border_color: 0xD5D9E0
+
+  baidu_dark:
+    name: "百度简约·深"
+    author: "Project-3"
+    light_scheme: default
+    back_color: 0x1C1E22
+    border_color: 0x2E3238
+    candidate_background: 0x1C1E22
+    candidate_border_color: 0x2E3238
+    candidate_separator_color: 0x1C1E22
+    candidate_text_color: 0xF3F4F6
+    comment_text_color: 0x9CA3AF
+    text_color: 0xFFFFFF
+    text_back_color: 0x1C1E22
+    hilited_text_color: 0x60A5FA
+    hilited_back_color: 0x1E3A5F
+    hilited_candidate_text_color: 0x93C5FD
+    hilited_candidate_back_color: 0x1E3A5F
+    hilited_candidate_button_color: 0x1E3A5F
+    hilited_comment_text_color: 0xBFDBFE
+    hilited_label_color: 0x93C5FD
+    label_color: 0x9CA3AF
+    key_back_color: 0x2A2D34
+    key_border_color: 0x1F2227
+    key_text_color: 0xF3F4F6
+    key_symbol_color: 0x9CA3AF
+    hilited_key_back_color: 0x3D424C
+    hilited_key_border_color: 0x4B5563
+    hilited_key_text_color: 0xFFFFFF
+    hilited_key_symbol_color: 0xE5E7EB
+    off_key_back_color: 0x353A44
+    off_key_border_color: 0x282C34
+    off_key_text_color: 0xE5E7EB
+    off_key_symbol_color: 0x9CA3AF
+    on_key_back_color: 0x4B5563
+    on_key_border_color: 0x374151
+    on_key_text_color: 0xFFFFFF
+    on_key_symbol_color: 0xE5E7EB
+    hilited_off_key_back_color: 0x474E5B
+    hilited_off_key_border_color: 0x565F6E
+    hilited_off_key_text_color: 0xFFFFFF
+    hilited_off_key_symbol_color: 0xFFFFFF
+    hilited_on_key_back_color: 0x374151
+    hilited_on_key_border_color: 0x1F2937
+    hilited_on_key_text_color: 0xFFFFFF
+    hilited_on_key_symbol_color: 0xFFFFFF
+    popup_back_color: 0x374151
+    popup_text_color: 0xFFFFFF
+    hilited_popup_back_color: 0x3B82F6
+    hilited_popup_text_color: 0xFFFFFF
+    preview_back_color: 0x374151
+    preview_text_color: 0xFFFFFF
+    long_text_back_color: 0x2A2D34
+    long_text_color: 0xF3F4F6
+    shadow_color: 0x141619
+    keyboard_back_color: 0x16181C
+    liquid_keyboard_background: 0x16181C
+    root_background: 0x1C1E22
+    enter_back_color: 0x3F4652
+    hilited_enter_back_color: 0x525B6B
+    enter_text_color: 0xFFFFFF
+    enter_border_color: 0x2E3238
+    strip_back_color: 0x252830
+    hilited_strip_back_color: 0x383D48
+    strip_text_color: 0xE5E7EB
+    strip_border_color: 0x1F2227
+    space_back_color: 0x2A2D34
+    hilited_space_back_color: 0x3D424C
+    numpad_back_color: 0x24272D
+    hilited_numpad_back_color: 0x3D424C
+    numpad_border_color: 0x1F2227
+
+  sky_light:
+    name: "晴空蓝·浅"
+    author: "Project-3"
+    dark_scheme: slate_dark
+    back_color: 0xECEFF4
+    border_color: 0xDCE1EA
+    candidate_background: 0xECEFF4
+    candidate_border_color: 0xDCE1EA
+    candidate_separator_color: 0xECEFF4
+    candidate_text_color: 0x1E293B
+    comment_text_color: 0x64748B
+    text_color: 0x1E293B
+    text_back_color: 0xECEFF4
+    hilited_text_color: 0x2563EB
+    hilited_back_color: 0xDBEAFE
+    hilited_candidate_text_color: 0x1D4ED8
+    hilited_candidate_back_color: 0xDBEAFE
+    hilited_candidate_button_color: 0xDBEAFE
+    hilited_comment_text_color: 0x3B82F6
+    hilited_label_color: 0x1D4ED8
+    label_color: 0x64748B
+    key_back_color: 0xFFFFFF
+    key_border_color: 0xDCE1EA
+    key_text_color: 0x1E293B
+    key_symbol_color: 0x64748B
+    hilited_key_back_color: 0xDCE3EE
+    hilited_key_border_color: 0xCBD5E1
+    hilited_key_text_color: 0x0F172A
+    hilited_key_symbol_color: 0x334155
+    off_key_back_color: 0xD8DEE9
+    off_key_border_color: 0xCFD6E2
+    off_key_text_color: 0x334155
+    off_key_symbol_color: 0x64748B
+    on_key_back_color: 0x2563EB
+    on_key_border_color: 0x1D4ED8
+    on_key_text_color: 0xFFFFFF
+    on_key_symbol_color: 0xDBEAFE
+    hilited_off_key_back_color: 0xC4CDD9
+    hilited_off_key_border_color: 0xB8C3D2
+    hilited_off_key_text_color: 0x0F172A
+    hilited_off_key_symbol_color: 0x334155
+    hilited_on_key_back_color: 0x1D4ED8
+    hilited_on_key_border_color: 0x1E40AF
+    hilited_on_key_text_color: 0xFFFFFF
+    hilited_on_key_symbol_color: 0xDBEAFE
+    popup_back_color: 0xFFFFFF
+    popup_text_color: 0x0F172A
+    hilited_popup_back_color: 0x2563EB
+    hilited_popup_text_color: 0xFFFFFF
+    preview_back_color: 0xFFFFFF
+    preview_text_color: 0x0F172A
+    long_text_back_color: 0xFFFFFF
+    long_text_color: 0x1E293B
+    shadow_color: 0xCBD5E1
+    keyboard_back_color: 0xECEFF4
+    liquid_keyboard_background: 0xECEFF4
+    root_background: 0xECEFF4
+    enter_back_color: 0x2563EB
+    hilited_enter_back_color: 0x1D4ED8
+    enter_text_color: 0xFFFFFF
+    enter_border_color: 0x2563EB
+    strip_back_color: 0xE2E7F0
+    hilited_strip_back_color: 0xCFD7E5
+    strip_text_color: 0x475569
+    strip_border_color: 0xE2E7F0
+    space_back_color: 0xFFFFFF
+    hilited_space_back_color: 0xDCE3EE
+    numpad_back_color: 0xF5F7FA
+    hilited_numpad_back_color: 0xDCE3EE
+    numpad_border_color: 0xDDE3EC
+
+  slate_dark:
+    name: "夜幕蓝·深"
+    author: "Project-3"
+    light_scheme: sky_light
+    back_color: 0x16191F
+    border_color: 0x2E3440
+    candidate_background: 0x16191F
+    candidate_border_color: 0x2E3440
+    candidate_separator_color: 0x16191F
+    candidate_text_color: 0xE2E8F0
+    comment_text_color: 0x94A3B8
+    text_color: 0xF1F5F9
+    text_back_color: 0x16191F
+    hilited_text_color: 0x60A5FA
+    hilited_back_color: 0x1E3A5F
+    hilited_candidate_text_color: 0x93C5FD
+    hilited_candidate_back_color: 0x1E3A5F
+    hilited_candidate_button_color: 0x1E3A5F
+    hilited_comment_text_color: 0xBFDBFE
+    hilited_label_color: 0x93C5FD
+    label_color: 0x94A3B8
+    key_back_color: 0x262B35
+    key_border_color: 0x2E3440
+    key_text_color: 0xF1F5F9
+    key_symbol_color: 0x94A3B8
+    hilited_key_back_color: 0x373F4D
+    hilited_key_border_color: 0x475569
+    hilited_key_text_color: 0xFFFFFF
+    hilited_key_symbol_color: 0xE2E8F0
+    off_key_back_color: 0x1F242D
+    off_key_border_color: 0x272D38
+    off_key_text_color: 0xCBD5E1
+    off_key_symbol_color: 0x94A3B8
+    on_key_back_color: 0x3B82F6
+    on_key_border_color: 0x2563EB
+    on_key_text_color: 0xFFFFFF
+    on_key_symbol_color: 0xDBEAFE
+    hilited_off_key_back_color: 0x323946
+    hilited_off_key_border_color: 0x3E4656
+    hilited_off_key_text_color: 0xFFFFFF
+    hilited_off_key_symbol_color: 0xE2E8F0
+    hilited_on_key_back_color: 0x2563EB
+    hilited_on_key_border_color: 0x1D4ED8
+    hilited_on_key_text_color: 0xFFFFFF
+    hilited_on_key_symbol_color: 0xDBEAFE
+    popup_back_color: 0x2E3440
+    popup_text_color: 0xF8FAFC
+    hilited_popup_back_color: 0x3B82F6
+    hilited_popup_text_color: 0xFFFFFF
+    preview_back_color: 0x333B48
+    preview_text_color: 0xFFFFFF
+    long_text_back_color: 0x262B35
+    long_text_color: 0xE2E8F0
+    shadow_color: 0x0F1115
+    keyboard_back_color: 0x16191F
+    liquid_keyboard_background: 0x16191F
+    root_background: 0x16191F
+    enter_back_color: 0x3B82F6
+    hilited_enter_back_color: 0x2563EB
+    enter_text_color: 0xFFFFFF
+    enter_border_color: 0x3B82F6
+    strip_back_color: 0x1C2028
+    hilited_strip_back_color: 0x2D3442
+    strip_text_color: 0x94A3B8
+    strip_border_color: 0x1C2028
+    space_back_color: 0x262B35
+    hilited_space_back_color: 0x373F4D
+    numpad_back_color: 0x20252F
+    hilited_numpad_back_color: 0x373F4D
+    numpad_border_color: 0x2A303C
+
+  amoled_dark:
+    name: "极夜黑·OLED"
+    author: "Project-3"
+    light_scheme: default
+    back_color: 0x000000
+    border_color: 0x27272A
+    candidate_background: 0x000000
+    candidate_border_color: 0x27272A
+    candidate_separator_color: 0x000000
+    candidate_text_color: 0xF4F4F5
+    comment_text_color: 0xA1A1AA
+    text_color: 0xFFFFFF
+    text_back_color: 0x000000
+    hilited_text_color: 0xFB923C
+    hilited_back_color: 0x431407
+    hilited_candidate_text_color: 0xFDBA74
+    hilited_candidate_back_color: 0x431407
+    hilited_candidate_button_color: 0x431407
+    hilited_comment_text_color: 0xFED7AA
+    hilited_label_color: 0xFDBA74
+    label_color: 0xA1A1AA
+    key_back_color: 0x1C1C1E
+    key_border_color: 0x27272A
+    key_text_color: 0xF5F5F7
+    key_symbol_color: 0xA1A1AA
+    hilited_key_back_color: 0x323236
+    hilited_key_border_color: 0x3F3F46
+    hilited_key_text_color: 0xFFFFFF
+    hilited_key_symbol_color: 0xE4E4E7
+    off_key_back_color: 0x141416
+    off_key_border_color: 0x222225
+    off_key_text_color: 0xD4D4D8
+    off_key_symbol_color: 0xA1A1AA
+    on_key_back_color: 0xEA580C
+    on_key_border_color: 0xC2410C
+    on_key_text_color: 0xFFFFFF
+    on_key_symbol_color: 0xFFEDD5
+    hilited_off_key_back_color: 0x2C2C30
+    hilited_off_key_border_color: 0x3F3F46
+    hilited_off_key_text_color: 0xFFFFFF
+    hilited_off_key_symbol_color: 0xE4E4E7
+    hilited_on_key_back_color: 0xC2410C
+    hilited_on_key_border_color: 0x9A3412
+    hilited_on_key_text_color: 0xFFFFFF
+    hilited_on_key_symbol_color: 0xFFEDD5
+    popup_back_color: 0x27272A
+    popup_text_color: 0xFFFFFF
+    hilited_popup_back_color: 0xEA580C
+    hilited_popup_text_color: 0xFFFFFF
+    preview_back_color: 0x2C2C30
+    preview_text_color: 0xFFFFFF
+    long_text_back_color: 0x1C1C1E
+    long_text_color: 0xF4F4F5
+    shadow_color: 0x000000
+    keyboard_back_color: 0x000000
+    liquid_keyboard_background: 0x000000
+    root_background: 0x000000
+    enter_back_color: 0xEA580C
+    hilited_enter_back_color: 0xC2410C
+    enter_text_color: 0xFFFFFF
+    enter_border_color: 0xEA580C
+    strip_back_color: 0x101012
+    hilited_strip_back_color: 0x262629
+    strip_text_color: 0xA1A1AA
+    strip_border_color: 0x101012
+    space_back_color: 0x1C1C1E
+    hilited_space_back_color: 0x323236
+    numpad_back_color: 0x151517
+    hilited_numpad_back_color: 0x323236
+    numpad_border_color: 0x242428
+
+liquid_keyboard:
+  single_width: 48
+  key_height: 46
+  margin_x: 6
+  fixed_key_bar:
+    position: bottom
+    keys:
+      - liquid_keyboard_exit
+      - space
+      - BackSpace
+      - Return
+      - clipboard_window
+      - liquid_keyboard_switch
+  keyboards: [emoji, cn, math, ascii, history]
+  emoji:
+    type: SINGLE
+    name: "表情"
+    keys: "😀 😁 😂 🤣 😊 😍 🤔 😎 😅 😭 😡 👍 👎 🙏 🎉 🔥 ❤️ ✨ 👌 💯 ✅ ❌"
+  cn:
+    type: SINGLE
+    name: "中文"
+    keys: "， 。 ？ ！ ： ； 、 “ ” ‘ ’ （ ） 《 》 【 】 「 」 『 』 …… —— ～ · ￥"
+  math:
+    type: SINGLE
+    name: "数学"
+    keys: "＝ ≠ ≈ ＜ ＞ ≤ ≥ ＋ － × ÷ ± ％ ‰ ° √ ∞ ∑ ∏ ∧ ∨ ∈ ∉"
+  ascii:
+    type: SINGLE
+    name: "符号"
+    keys: "! @ # $ % ^ & * ( ) - _ = + [ ] { } ; : ' \" , . / ? \\ | ` ~ < >"
+  history:
+    type: HISTORY
+    name: "剪贴"
+
+preset_keys:
+  # 编辑与导航
+  Home: {label: home, send: Home, functional: true}
+  End: {label: end, send: End, functional: true}
+  copy: {label: copy, send: Control+c, functional: true}
+  paste: {label: paste, send: Control+v, functional: true}
+  cut: {label: cut, send: Control+x, functional: true}
+  select_all: {label: select, send: Control+a, functional: true}
+  Tab: {label: Tab, send: Tab, functional: true}
+  undo: {label: undo, send: Control+z, functional: true}
+  redo: {label: redo, send: Control+Shift+z, functional: true}
+  Left: {label: "←", send: Left, repeatable: true}
+  Right: {label: "→", send: Right, repeatable: true}
+  Up: {label: "↑", send: Up, repeatable: true}
+  Down: {label: "↓", send: Down, repeatable: true}
+  Escape: {label: Esc, send: Escape}
+  Shift_L: {label: "⇧", send: Shift_L, functional: true}
+  BackSpace: {label: "ic@backspace-outline", send: BackSpace, repeatable: true, functional: true}
+  BackToPreviousSyllable: {label: "删音", send: Control+BackSpace, functional: true}
+  Return: {label: enter_labels, send: Return, functional: true}
+  Return1: {label: "ic@keyboard-return", send: Return, functional: true}
+  CommitRawInput: {label: "原码", send: Control+Return}
+  space: {label: "ic@keyboard-space", send: space, repeatable: false, functional: false}
+
+  # 17 键逐音选择与横滑切音（对应 lua/zrm17_pinyin_picker.lua；F5-F8 由构建脚本自动注入 Syl_*_<py>）
+  Show_syl_bar: {label: "选音", send: F3, functional: true}
+  Pick_character: {label: "选字", send: Shift+F3, functional: true}
+  More_candidates: {label: "后页", send: Shift+F2, functional: true}
+  Prev_candidates: {label: "前页", send: Shift+F1, functional: true}
+  # 连打时仅更新这四个键的标签，F5-F8 与展开后的拼音按钮共用处理逻辑。
+  Slot_1: {toggle: _zrm_slot_1, states: ["重选", "①"], send: F5, functional: true}
+  Slot_2: {toggle: _zrm_slot_2, states: ["选字", "②"], send: F6, functional: true}
+  Slot_3: {toggle: _zrm_slot_3, states: ["上音", "③"], send: F7, functional: true}
+  Slot_4: {toggle: _zrm_slot_4, states: ["下音", "④"], send: F8, functional: true}
+  Prev_syl_target: {label: "上音", send: F1, functional: true}
+  Next_syl_target: {label: "下音", send: F2, functional: true}
+  Unlock_syllable: {label: "重选", send: F9, functional: true}
+  Wide_plain_mode: {label: "纯17", send: F10, functional: true}
+  Wide_numpad_mode: {label: "数字区", send: F11, functional: true}
+  Toggle_17key_layout: {label: "布局", send: F12, functional: true}
+  Split_syllable: {label: "分词", send: apostrophe, functional: true}
+  Clear_input: {label: "清空", send: Escape, functional: true}
+  Cancel_composing: {label: "清码", send: Shift+F9, functional: true}
+  Clear_all_input: {label: "全删", text: "{Cancel_composing}{Control+a}{BackSpace}"}
+  Clear_all_input_ascii: {label: "全删", text: "{Control+a}{BackSpace}"}
+
+  # 模式、方案、语音与系统动作
+  Mode_switch: {toggle: ascii_mode, send: SWITCH_CHARSET, states: ["中", "英"]}
+  Schema_switch: {label: "拼", send: Control+Shift+1}
+  Menu: {label: "ic@menu", send: MENU}
+  Menu_keyboard: {label: "ic@menu", send: FUNCTION, command: menu_keyboard}
+  Settings: {label: "设置", send: SETTINGS}
+  Schema_settings: {label: "方案", send: SETTINGS, option: "schema"}
+  Deploy: {label: "部署", send: FUNCTION, command: apply, option: "DEPLOY"}
+  Sync: {label: "同步", send: FUNCTION, command: apply, option: "SYNC_USER_DATA"}
+  Hide: {label: "ic@chevron-down", send: BACK}
+  VOICE_ASSIST: {label: "语音", send: VOICE_ASSIST}
+  IME_switch: {label: "输入法", send: LANGUAGE_SWITCH}
+  IME_last: {label: "上个", send: LANGUAGE_SWITCH, select: .last}
+  liquid_keyboard_emoji: {label: "ic@emoticon-outline", send: FUNCTION, command: liquid_keyboard, option: "emoji"}
+  liquid_keyboard_switch: {label: "更多", send: FUNCTION, command: liquid_keyboard, option: "cn"}
+  liquid_keyboard_exit: {label: "返回", send: FUNCTION, command: liquid_keyboard, option: "-1"}
+  clipboard_window: {label: "剪贴", send: FUNCTION, command: "clipboard_window", option: "0"}
+
+  # 键盘切换
+  Keyboard_symbols: {label: "符", send: Eisu_toggle, select: symbols, functional: true}
+  Keyboard_number: {label: "123", send: Eisu_toggle, select: number, functional: true}
+  Keyboard_17key: {label: "17键", send: Eisu_toggle, select: zrm_17key, functional: true}
+  Keyboard_17key_wide: {label: "数字区", send: Eisu_toggle, select: zrm_17key_wide, functional: true}
+  Keyboard_17key_plain: {label: "纯17", send: Eisu_toggle, select: zrm_17key_plain, functional: true}
+  Keyboard_qwerty: {label: "26键", send: Eisu_toggle, select: rime_ice, functional: true}
+  Keyboard_en: {label: "英", send: Eisu_toggle, select: qwerty_en, functional: true}
+  Keyboard_zh: {label: "中", send: Eisu_toggle, select: .last_lock, functional: true}
+  Keyboard_default: {label: "返回", send: Eisu_toggle, select: .last_lock, functional: true}
+  Keyboard_switch: {label: "ic@keyboard-outline", send: Eisu_toggle, select: .next, functional: true}
+
+  # 成对标点（自动光标回退到中间）
+  pair_quotes: {label: "“ ”", text: "“”{Left}"}
+  pair_parens: {label: "( )", text: "(){Left}"}
+  pair_braces: {label: "{}", text: "{}{Left}"}
+  pair_brackets: {label: "[]", text: "[]{Left}"}
+  pair_book: {label: "《》", text: "《》{Left}"}
+
+  # 避免 YAML 特殊符号解析歧义的直上屏标点
+  Key_ellipsis: {label: "...", commit: "..."}
+  Key_dunhao: {label: "、", commit: "、"}
+  Key_backtick: {label: "`", commit: "`"}
+  Key_backslash: {label: "\\", commit: "\\"}
+  Key_quote: {label: "'", commit: "'"}
+  Key_dquote: {label: "\"", commit: "\""}
+  Key_colon: {label: ":", commit: ":"}
+  Key_comma_zh: {label: "，", commit: "，"}
+  Key_period_zh: {label: "。", commit: "。"}
+  Key_question_zh: {label: "？", commit: "？"}
+  Key_exclam_zh: {label: "！", commit: "！"}
+  Key_semi_zh: {label: "；", commit: "；"}
+  Key_colon_zh: {label: "：", commit: "："}
+  Key_num_0: {label: "0", commit: "0"}
+  Key_num_1: {label: "1", commit: "1"}
+  Key_num_2: {label: "2", commit: "2"}
+  Key_num_3: {label: "3", commit: "3"}
+  Key_num_4: {label: "4", commit: "4"}
+  Key_num_5: {label: "5", commit: "5"}
+  Key_num_6: {label: "6", commit: "6"}
+  Key_num_7: {label: "7", commit: "7"}
+  Key_num_8: {label: "8", commit: "8"}
+  Key_num_9: {label: "9", commit: "9"}
+
+  # 左右滑原样上屏，不经过双拼编码。
+  Literal_a: {label: "a", commit: "a"}
+  Literal_b: {label: "b", commit: "b"}
+  Literal_c: {label: "c", commit: "c"}
+  Literal_d: {label: "d", commit: "d"}
+  Literal_e: {label: "e", commit: "e"}
+  Literal_f: {label: "f", commit: "f"}
+  Literal_g: {label: "g", commit: "g"}
+  Literal_h: {label: "h", commit: "h"}
+  Literal_i: {label: "i", commit: "i"}
+  Literal_j: {label: "j", commit: "j"}
+  Literal_k: {label: "k", commit: "k"}
+  Literal_l: {label: "l", commit: "l"}
+  Literal_m: {label: "m", commit: "m"}
+  Literal_n: {label: "n", commit: "n"}
+  Literal_o: {label: "o", commit: "o"}
+  Literal_p: {label: "p", commit: "p"}
+  Literal_q: {label: "q", commit: "q"}
+  Literal_r: {label: "r", commit: "r"}
+  Literal_s: {label: "s", commit: "s"}
+  Literal_t: {label: "t", commit: "t"}
+  Literal_u: {label: "u", commit: "u"}
+  Literal_v: {label: "v", commit: "v"}
+  Literal_w: {label: "w", commit: "w"}
+  Literal_x: {label: "x", commit: "x"}
+  Literal_y: {label: "y", commit: "y"}
+  Literal_z: {label: "z", commit: "z"}
+
+  # 后按先放的字母键会触发 combo，交给 Lua 恢复按下顺序。
+  Roll_q: {label: "q", send: Control+Alt+q}
+  Roll_w: {label: "w", send: Control+Alt+w}
+  Roll_r: {label: "r", send: Control+Alt+r}
+  Roll_y: {label: "y", send: Control+Alt+y}
+  Roll_i: {label: "i", send: Control+Alt+i}
+  Roll_p: {label: "p", send: Control+Alt+p}
+  Roll_a: {label: "a", send: Control+Alt+a}
+  Roll_s: {label: "s", send: Control+Alt+s}
+  Roll_f: {label: "f", send: Control+Alt+f}
+  Roll_h: {label: "h", send: Control+Alt+h}
+  Roll_j: {label: "j", send: Control+Alt+j}
+  Roll_l: {label: "l", send: Control+Alt+l}
+  Roll_z: {label: "z", send: Control+Alt+z}
+  Roll_x: {label: "x", send: Control+Alt+x}
+  Roll_v: {label: "v", send: Control+Alt+v}
+  Roll_b: {label: "b", send: Control+Alt+b}
+  Roll_m: {label: "m", send: Control+Alt+m}
+
+preset_keyboards:
+  default:
+    import_preset: zrm_17key
+
+  # 竖屏/折叠屏外屏主键盘（百度紧凑风格）
+  zrm_17key:
+    name: "自然码17键"
+    author: "Project-3"
+    ascii_mode: 0
+    reset_ascii_mode: true
+    ascii_keyboard: qwerty_en
+    landscape_keyboard: zrm_17key_wide
+    landscape_split_percent: 0
+    lock: true
+    width: 16.66
+    height: 51
+    keyboard_height: 248
+    keys:
+      # Row 0: 连打时原位显示编号；点「选音」展开拼音，长按「选音」选首字。
+      - {click: Home, composing: Slot_1, swipe_left: More_candidates, swipe_right: Prev_candidates, label_symbol: " ", width: 16.66, height: 28, key_text_size: 14, key_back_color: strip_back_color, hilited_key_back_color: hilited_strip_back_color, key_text_color: strip_text_color, key_border_color: strip_border_color}
+      - {click: End, composing: Slot_2, swipe_left: More_candidates, swipe_right: Prev_candidates, label_symbol: " ", width: 16.66, height: 28, key_text_size: 14, key_back_color: strip_back_color, hilited_key_back_color: hilited_strip_back_color, key_text_color: strip_text_color, key_border_color: strip_border_color}
+      - {click: copy, composing: Slot_3, long_click: Next_syl_target, swipe_left: More_candidates, swipe_right: Prev_candidates, label_symbol: " ", width: 16.66, height: 28, key_text_size: 14, key_back_color: strip_back_color, hilited_key_back_color: hilited_strip_back_color, key_text_color: strip_text_color, key_border_color: strip_border_color}
+      - {click: paste, composing: Slot_4, long_click: Prev_syl_target, swipe_left: More_candidates, swipe_right: Prev_candidates, label_symbol: " ", width: 16.66, height: 28, key_text_size: 14, key_back_color: strip_back_color, hilited_key_back_color: hilited_strip_back_color, key_text_color: strip_text_color, key_border_color: strip_border_color}
+      - {click: select_all, composing: Show_syl_bar, long_click: Pick_character, swipe_left: More_candidates, swipe_right: Prev_candidates, label_symbol: " ", width: 16.66, height: 28, key_text_size: 14, key_back_color: strip_back_color, hilited_key_back_color: hilited_strip_back_color, key_text_color: strip_text_color, key_border_color: strip_border_color}
+      - {click: Tab, composing: Clear_input, long_click: redo, swipe_left: More_candidates, swipe_right: Prev_candidates, label_symbol: " ", width: 16.70, height: 28, key_text_size: 14, key_back_color: strip_back_color, hilited_key_back_color: hilited_strip_back_color, key_text_color: strip_text_color, key_border_color: strip_border_color}
+
+      # Row 1: Q | WE | RT | YU | IO | P
+      - {click: q, label: Q, combo: Roll_q, swipe_left: Literal_q, swipe_right: Literal_q, swipe_up: ",", label_symbol: ",", swipe_down: ".", hint: ".", width: 16.66}
+      - {click: w, label: WE, combo: Roll_w, swipe_left: Literal_w, swipe_right: Literal_e, swipe_up: "1", label_symbol: "1", swipe_down: Key_dunhao, hint: "、", width: 16.66}
+      - {click: r, label: RT, combo: Roll_r, swipe_left: Literal_r, swipe_right: Literal_t, swipe_up: "2", label_symbol: "2", swipe_down: "-", hint: "-", width: 16.66}
+      - {click: y, label: YU, combo: Roll_y, swipe_left: Literal_y, swipe_right: Literal_u, swipe_up: "3", label_symbol: "3", swipe_down: Key_ellipsis, hint: "...", width: 16.66}
+      - {click: i, label: IO, combo: Roll_i, swipe_left: Literal_i, swipe_right: Literal_o, swipe_up: "*", label_symbol: "*", swipe_down: "#", hint: "#", width: 16.66}
+      - {click: p, label: P, combo: Roll_p, swipe_left: Literal_p, swipe_right: Literal_p, swipe_up: "@", label_symbol: "@", swipe_down: "/", hint: "/", width: 16.70}
+
+      # Row 2: A | SD | FG | H | JK | L
+      - {click: a, label: A, combo: Roll_a, swipe_left: Literal_a, swipe_right: Literal_a, swipe_up: "!", label_symbol: "!", swipe_down: "?", hint: "?", width: 16.66}
+      - {click: s, label: SD, combo: Roll_s, swipe_left: Literal_s, swipe_right: Literal_d, swipe_up: "4", label_symbol: "4", swipe_down: "<", hint: "<", width: 16.66}
+      - {click: f, label: FG, combo: Roll_f, swipe_left: Literal_f, swipe_right: Literal_g, swipe_up: "5", label_symbol: "5", swipe_down: "=", hint: "=", width: 16.66}
+      - {click: h, label: H, combo: Roll_h, swipe_left: Literal_h, swipe_right: Literal_h, swipe_up: "6", label_symbol: "6", swipe_down: ">", hint: ">", width: 16.66}
+      - {click: j, label: JK, combo: Roll_j, swipe_left: Literal_j, swipe_right: Literal_k, swipe_up: pair_quotes, label_symbol: "“ ”", swipe_down: pair_parens, hint: "( )", width: 16.66}
+      - {click: l, label: L, combo: Roll_l, swipe_left: Literal_l, swipe_right: Literal_l, swipe_up: Key_colon, label_symbol: ":", swipe_down: ";", hint: ";", width: 16.70}
+
+      # Row 3: Z | XC | V | BN | M | ⌫
+      - {click: z, label: Z, combo: Roll_z, swipe_left: Literal_z, swipe_right: Literal_z, swipe_up: Key_backtick, label_symbol: "`", swipe_down: "_", hint: "_", width: 16.66}
+      - {click: x, label: XC, combo: Roll_x, swipe_left: Literal_x, swipe_right: Literal_c, swipe_up: "7", label_symbol: "7", swipe_down: Key_quote, hint: "'", width: 16.66}
+      - {click: v, label: V, combo: Roll_v, swipe_left: Literal_v, swipe_right: Literal_v, swipe_up: "8", label_symbol: "8", swipe_down: pair_braces, hint: "{}", width: 16.66}
+      - {click: b, label: BN, combo: Roll_b, swipe_left: Literal_b, swipe_right: Literal_n, swipe_up: "9", label_symbol: "9", swipe_down: Key_backslash, hint: "\\", width: 16.66}
+      - {click: m, label: M, combo: Roll_m, swipe_left: Literal_m, swipe_right: Literal_m, swipe_up: "0", label_symbol: "0", swipe_down: "%", hint: "%", width: 16.66}
+      - {click: BackSpace, swipe_up: Clear_all_input, long_click: BackToPreviousSyllable, label_symbol: "全删", symbol_text_size: 10, key_text_size: 24, width: 16.70}
+
+      # Row 4: 符 | 123 | 。 | 空格(上滑英/长按语音) | ， | ↵
+      - {click: Keyboard_symbols, long_click: liquid_keyboard_switch, label_symbol: " ", width: 11.5, height: 47, key_text_size: 16}
+      - {click: Keyboard_number, width: 11.5, height: 47, key_text_size: 15}
+      - {click: Key_period_zh, ascii: ".", swipe_up: Key_question_zh, swipe_down: Key_exclam_zh, width: 12, height: 47, key_text_size: 24, key_text_offset_x: 4}
+      - {click: space, label: "ic@keyboard-space", label_symbol: "英", hint: "ic@microphone", swipe_up: Keyboard_en, long_click: VOICE_ASSIST, swipe_left: Left, swipe_right: Right, width: 34, height: 47, key_text_size: 22, symbol_text_size: 11, key_back_color: space_back_color, hilited_key_back_color: hilited_space_back_color}
+      - {click: Key_comma_zh, ascii: ",", swipe_up: Key_semi_zh, swipe_down: Key_colon_zh, width: 12, height: 47, key_text_size: 24, key_text_offset_x: 4}
+      - {click: Return, composing: Return1, long_click: CommitRawInput, label_symbol: " ", width: 19, height: 47, key_text_size: 18, key_back_color: enter_back_color, hilited_key_back_color: hilited_enter_back_color, key_text_color: enter_text_color, hilited_key_text_color: enter_text_color, key_border_color: enter_border_color}
+
+  # 折叠屏展开态 / 横屏宽屏键盘（9 列居中数字区左右分区，lock: false 合回外屏自动恢复 6 列）
+  zrm_17key_wide:
+    name: "自然码17键(展开)"
+    author: "Project-3"
+    ascii_mode: 0
+    reset_ascii_mode: true
+    ascii_keyboard: qwerty_en
+    landscape_split_percent: 0
+    lock: false
+    width: 11.11
+    height: 50
+    keyboard_height_land: 244
+    keys:
+      # Row 0: 连打时原位显示编号；点「选音」展开拼音，长按「选音」选首字。
+      - {click: Home, composing: Slot_1, swipe_left: More_candidates, swipe_right: Prev_candidates, label_symbol: " ", width: 14, height: 27, key_text_size: 13.5, key_back_color: strip_back_color, hilited_key_back_color: hilited_strip_back_color, key_text_color: strip_text_color, key_border_color: strip_border_color}
+      - {click: End, composing: Slot_2, swipe_left: More_candidates, swipe_right: Prev_candidates, label_symbol: " ", width: 14, height: 27, key_text_size: 13.5, key_back_color: strip_back_color, hilited_key_back_color: hilited_strip_back_color, key_text_color: strip_text_color, key_border_color: strip_border_color}
+      - {click: copy, composing: Slot_3, long_click: Next_syl_target, swipe_left: More_candidates, swipe_right: Prev_candidates, label_symbol: " ", width: 14, height: 27, key_text_size: 13.5, key_back_color: strip_back_color, hilited_key_back_color: hilited_strip_back_color, key_text_color: strip_text_color, key_border_color: strip_border_color}
+      - {click: paste, composing: Slot_4, long_click: Prev_syl_target, swipe_left: More_candidates, swipe_right: Prev_candidates, label_symbol: " ", width: 14, height: 27, key_text_size: 13.5, key_back_color: strip_back_color, hilited_key_back_color: hilited_strip_back_color, key_text_color: strip_text_color, key_border_color: strip_border_color}
+      - {click: select_all, composing: Show_syl_bar, long_click: Pick_character, swipe_left: More_candidates, swipe_right: Prev_candidates, label_symbol: " ", width: 14, height: 27, key_text_size: 13.5, key_back_color: strip_back_color, hilited_key_back_color: hilited_strip_back_color, key_text_color: strip_text_color, key_border_color: strip_border_color}
+      - {click: Tab, composing: Clear_input, long_click: redo, swipe_left: More_candidates, swipe_right: Prev_candidates, label_symbol: " ", width: 14, height: 27, key_text_size: 13.5, key_back_color: strip_back_color, hilited_key_back_color: hilited_strip_back_color, key_text_color: strip_text_color, key_border_color: strip_border_color}
+      - {click: Wide_plain_mode, label: "纯17", label_symbol: " ", width: 16, height: 27, key_text_size: 13.5, key_back_color: strip_back_color, hilited_key_back_color: hilited_strip_back_color, key_text_color: strip_text_color, key_border_color: strip_border_color}
+
+      # Row 1: Q | WE | RT | 1 | 2 | 3 | YU | IO | P
+      - {click: q, label: Q, combo: Roll_q, swipe_left: Literal_q, swipe_right: Literal_q, swipe_up: ",", label_symbol: ",", swipe_down: ".", hint: ".", width: 11.11}
+      - {click: w, label: WE, combo: Roll_w, swipe_left: Literal_w, swipe_right: Literal_e, swipe_up: "1", label_symbol: "1", swipe_down: Key_dunhao, hint: "、", width: 11.11}
+      - {click: r, label: RT, combo: Roll_r, swipe_left: Literal_r, swipe_right: Literal_t, swipe_up: "2", label_symbol: "2", swipe_down: "-", hint: "-", width: 11.11}
+      - {click: "1", width: 11.11, key_text_size: 23, key_back_color: numpad_back_color, hilited_key_back_color: hilited_numpad_back_color, key_border_color: numpad_border_color}
+      - {click: "2", width: 11.11, key_text_size: 23, key_back_color: numpad_back_color, hilited_key_back_color: hilited_numpad_back_color, key_border_color: numpad_border_color}
+      - {click: "3", width: 11.11, key_text_size: 23, key_back_color: numpad_back_color, hilited_key_back_color: hilited_numpad_back_color, key_border_color: numpad_border_color}
+      - {click: y, label: YU, combo: Roll_y, swipe_left: Literal_y, swipe_right: Literal_u, swipe_up: "3", label_symbol: "3", swipe_down: Key_ellipsis, hint: "...", width: 11.11}
+      - {click: i, label: IO, combo: Roll_i, swipe_left: Literal_i, swipe_right: Literal_o, swipe_up: "*", label_symbol: "*", swipe_down: "#", hint: "#", width: 11.11}
+      - {click: p, label: P, combo: Roll_p, swipe_left: Literal_p, swipe_right: Literal_p, swipe_up: "@", label_symbol: "@", swipe_down: "/", hint: "/", width: 11.12}
+
+      # Row 2: A | SD | FG | 4 | 5 | 6 | H | JK | L
+      - {click: a, label: A, combo: Roll_a, swipe_left: Literal_a, swipe_right: Literal_a, swipe_up: "!", label_symbol: "!", swipe_down: "?", hint: "?", width: 11.11}
+      - {click: s, label: SD, combo: Roll_s, swipe_left: Literal_s, swipe_right: Literal_d, swipe_up: "4", label_symbol: "4", swipe_down: "<", hint: "<", width: 11.11}
+      - {click: f, label: FG, combo: Roll_f, swipe_left: Literal_f, swipe_right: Literal_g, swipe_up: "5", label_symbol: "5", swipe_down: "=", hint: "=", width: 11.11}
+      - {click: "4", width: 11.11, key_text_size: 23, key_back_color: numpad_back_color, hilited_key_back_color: hilited_numpad_back_color, key_border_color: numpad_border_color}
+      - {click: "5", width: 11.11, key_text_size: 23, key_back_color: numpad_back_color, hilited_key_back_color: hilited_numpad_back_color, key_border_color: numpad_border_color}
+      - {click: "6", width: 11.11, key_text_size: 23, key_back_color: numpad_back_color, hilited_key_back_color: hilited_numpad_back_color, key_border_color: numpad_border_color}
+      - {click: h, label: H, combo: Roll_h, swipe_left: Literal_h, swipe_right: Literal_h, swipe_up: "6", label_symbol: "6", swipe_down: ">", hint: ">", width: 11.11}
+      - {click: j, label: JK, combo: Roll_j, swipe_left: Literal_j, swipe_right: Literal_k, swipe_up: pair_quotes, label_symbol: "“ ”", swipe_down: pair_parens, hint: "( )", width: 11.11}
+      - {click: l, label: L, combo: Roll_l, swipe_left: Literal_l, swipe_right: Literal_l, swipe_up: Key_colon, label_symbol: ":", swipe_down: ";", hint: ";", width: 11.12}
+
+      # Row 3: Z | XC | V | 7 | 8 | 9 | BN | M | ⌫
+      - {click: z, label: Z, combo: Roll_z, swipe_left: Literal_z, swipe_right: Literal_z, swipe_up: Key_backtick, label_symbol: "`", swipe_down: "_", hint: "_", width: 11.11}
+      - {click: x, label: XC, combo: Roll_x, swipe_left: Literal_x, swipe_right: Literal_c, swipe_up: "7", label_symbol: "7", swipe_down: Key_quote, hint: "'", width: 11.11}
+      - {click: v, label: V, combo: Roll_v, swipe_left: Literal_v, swipe_right: Literal_v, swipe_up: "8", label_symbol: "8", swipe_down: pair_braces, hint: "{}", width: 11.11}
+      - {click: "7", width: 11.11, key_text_size: 23, key_back_color: numpad_back_color, hilited_key_back_color: hilited_numpad_back_color, key_border_color: numpad_border_color}
+      - {click: "8", width: 11.11, key_text_size: 23, key_back_color: numpad_back_color, hilited_key_back_color: hilited_numpad_back_color, key_border_color: numpad_border_color}
+      - {click: "9", width: 11.11, key_text_size: 23, key_back_color: numpad_back_color, hilited_key_back_color: hilited_numpad_back_color, key_border_color: numpad_border_color}
+      - {click: b, label: BN, combo: Roll_b, swipe_left: Literal_b, swipe_right: Literal_n, swipe_up: "9", label_symbol: "9", swipe_down: Key_backslash, hint: "\\", width: 11.11}
+      - {click: m, label: M, combo: Roll_m, swipe_left: Literal_m, swipe_right: Literal_m, swipe_up: "0", label_symbol: "0", swipe_down: "%", hint: "%", width: 11.11}
+      - {click: BackSpace, swipe_up: Clear_all_input, long_click: BackToPreviousSyllable, label_symbol: "全删", symbol_text_size: 10, key_text_size: 24, width: 11.12}
+
+      # Row 4: ， | 。 | ？ | ！ | 0 | 符 | 123 | 空格(长按语音) | ↵
+      - {click: Key_comma_zh, ascii: ",", swipe_up: Key_semi_zh, swipe_down: Key_colon_zh, width: 10, height: 46, key_text_size: 23, key_text_offset_x: 4}
+      - {click: Key_period_zh, ascii: ".", swipe_up: Key_ellipsis, swipe_down: Key_dunhao, width: 10, height: 46, key_text_size: 23, key_text_offset_x: 4}
+      - {click: Key_question_zh, ascii: "?", swipe_up: pair_book, width: 10, height: 46, key_text_size: 21, key_text_offset_x: 3}
+      - {click: Key_exclam_zh, ascii: "!", swipe_up: pair_brackets, width: 10, height: 46, key_text_size: 21, key_text_offset_x: 3}
+      - {click: "0", width: 11, height: 46, key_text_size: 23, key_back_color: numpad_back_color, hilited_key_back_color: hilited_numpad_back_color, key_border_color: numpad_border_color}
+      - {click: Keyboard_symbols, long_click: liquid_keyboard_switch, label_symbol: " ", width: 8.5, height: 46, key_text_size: 16}
+      - {click: Keyboard_number, width: 8.5, height: 46, key_text_size: 15}
+      - {click: space, label: "ic@keyboard-space", label_symbol: "英", hint: "ic@microphone", swipe_up: Keyboard_en, long_click: VOICE_ASSIST, swipe_left: Left, swipe_right: Right, width: 19, height: 46, key_text_size: 21, symbol_text_size: 11, key_back_color: space_back_color, hilited_key_back_color: hilited_space_back_color}
+      - {click: Return, composing: Return1, long_click: CommitRawInput, label_symbol: " ", width: 13, height: 46, key_text_size: 17, key_back_color: enter_back_color, hilited_key_back_color: hilited_enter_back_color, key_text_color: enter_text_color, hilited_key_text_color: enter_text_color, key_border_color: enter_border_color}
+
+  # 折叠屏展开态纯 6 列 17 键（无居中数字区、无 landscape_keyboard，避免被强制重定向回宽屏）
+  zrm_17key_plain:
+    name: "自然码17键(纯6列)"
+    author: "Project-3"
+    ascii_mode: 0
+    reset_ascii_mode: true
+    ascii_keyboard: qwerty_en
+    landscape_split_percent: 0
+    lock: false
+    width: 16.66
+    height: 50
+    keyboard_height: 248
+    keyboard_height_land: 244
+    keys:
+      # Row 0: 连打时原位显示编号；点「选音」展开拼音，长按「选音」选首字。
+      - {click: Home, composing: Slot_1, swipe_left: More_candidates, swipe_right: Prev_candidates, label_symbol: " ", width: 14, height: 27, key_text_size: 13.5, key_back_color: strip_back_color, hilited_key_back_color: hilited_strip_back_color, key_text_color: strip_text_color, key_border_color: strip_border_color}
+      - {click: End, composing: Slot_2, swipe_left: More_candidates, swipe_right: Prev_candidates, label_symbol: " ", width: 14, height: 27, key_text_size: 13.5, key_back_color: strip_back_color, hilited_key_back_color: hilited_strip_back_color, key_text_color: strip_text_color, key_border_color: strip_border_color}
+      - {click: copy, composing: Slot_3, long_click: Next_syl_target, swipe_left: More_candidates, swipe_right: Prev_candidates, label_symbol: " ", width: 14, height: 27, key_text_size: 13.5, key_back_color: strip_back_color, hilited_key_back_color: hilited_strip_back_color, key_text_color: strip_text_color, key_border_color: strip_border_color}
+      - {click: paste, composing: Slot_4, long_click: Prev_syl_target, swipe_left: More_candidates, swipe_right: Prev_candidates, label_symbol: " ", width: 14, height: 27, key_text_size: 13.5, key_back_color: strip_back_color, hilited_key_back_color: hilited_strip_back_color, key_text_color: strip_text_color, key_border_color: strip_border_color}
+      - {click: select_all, composing: Show_syl_bar, long_click: Pick_character, swipe_left: More_candidates, swipe_right: Prev_candidates, label_symbol: " ", width: 14, height: 27, key_text_size: 13.5, key_back_color: strip_back_color, hilited_key_back_color: hilited_strip_back_color, key_text_color: strip_text_color, key_border_color: strip_border_color}
+      - {click: Tab, composing: Clear_input, long_click: redo, swipe_left: More_candidates, swipe_right: Prev_candidates, label_symbol: " ", width: 14, height: 27, key_text_size: 13.5, key_back_color: strip_back_color, hilited_key_back_color: hilited_strip_back_color, key_text_color: strip_text_color, key_border_color: strip_border_color}
+      - {click: Wide_numpad_mode, label: "数字区", label_symbol: " ", width: 16, height: 27, key_text_size: 13.5, key_back_color: strip_back_color, hilited_key_back_color: hilited_strip_back_color, key_text_color: strip_text_color, key_border_color: strip_border_color}
+
+      # Row 1: Q | WE | RT | YU | IO | P
+      - {click: q, label: Q, combo: Roll_q, swipe_left: Literal_q, swipe_right: Literal_q, swipe_up: ",", label_symbol: ",", swipe_down: ".", hint: ".", width: 16.66}
+      - {click: w, label: WE, combo: Roll_w, swipe_left: Literal_w, swipe_right: Literal_e, swipe_up: "1", label_symbol: "1", swipe_down: Key_dunhao, hint: "、", width: 16.66}
+      - {click: r, label: RT, combo: Roll_r, swipe_left: Literal_r, swipe_right: Literal_t, swipe_up: "2", label_symbol: "2", swipe_down: "-", hint: "-", width: 16.66}
+      - {click: y, label: YU, combo: Roll_y, swipe_left: Literal_y, swipe_right: Literal_u, swipe_up: "3", label_symbol: "3", swipe_down: Key_ellipsis, hint: "...", width: 16.66}
+      - {click: i, label: IO, combo: Roll_i, swipe_left: Literal_i, swipe_right: Literal_o, swipe_up: "*", label_symbol: "*", swipe_down: "#", hint: "#", width: 16.66}
+      - {click: p, label: P, combo: Roll_p, swipe_left: Literal_p, swipe_right: Literal_p, swipe_up: "@", label_symbol: "@", swipe_down: "/", hint: "/", width: 16.70}
+
+      # Row 2: A | SD | FG | H | JK | L
+      - {click: a, label: A, combo: Roll_a, swipe_left: Literal_a, swipe_right: Literal_a, swipe_up: "!", label_symbol: "!", swipe_down: "?", hint: "?", width: 16.66}
+      - {click: s, label: SD, combo: Roll_s, swipe_left: Literal_s, swipe_right: Literal_d, swipe_up: "4", label_symbol: "4", swipe_down: "<", hint: "<", width: 16.66}
+      - {click: f, label: FG, combo: Roll_f, swipe_left: Literal_f, swipe_right: Literal_g, swipe_up: "5", label_symbol: "5", swipe_down: "=", hint: "=", width: 16.66}
+      - {click: h, label: H, combo: Roll_h, swipe_left: Literal_h, swipe_right: Literal_h, swipe_up: "6", label_symbol: "6", swipe_down: ">", hint: ">", width: 16.66}
+      - {click: j, label: JK, combo: Roll_j, swipe_left: Literal_j, swipe_right: Literal_k, swipe_up: pair_quotes, label_symbol: "“ ”", swipe_down: pair_parens, hint: "( )", width: 16.66}
+      - {click: l, label: L, combo: Roll_l, swipe_left: Literal_l, swipe_right: Literal_l, swipe_up: Key_colon, label_symbol: ":", swipe_down: ";", hint: ";", width: 16.70}
+
+      # Row 3: Z | XC | V | BN | M | ⌫
+      - {click: z, label: Z, combo: Roll_z, swipe_left: Literal_z, swipe_right: Literal_z, swipe_up: Key_backtick, label_symbol: "`", swipe_down: "_", hint: "_", width: 16.66}
+      - {click: x, label: XC, combo: Roll_x, swipe_left: Literal_x, swipe_right: Literal_c, swipe_up: "7", label_symbol: "7", swipe_down: Key_quote, hint: "'", width: 16.66}
+      - {click: v, label: V, combo: Roll_v, swipe_left: Literal_v, swipe_right: Literal_v, swipe_up: "8", label_symbol: "8", swipe_down: pair_braces, hint: "{}", width: 16.66}
+      - {click: b, label: BN, combo: Roll_b, swipe_left: Literal_b, swipe_right: Literal_n, swipe_up: "9", label_symbol: "9", swipe_down: Key_backslash, hint: "\\", width: 16.66}
+      - {click: m, label: M, combo: Roll_m, swipe_left: Literal_m, swipe_right: Literal_m, swipe_up: "0", label_symbol: "0", swipe_down: "%", hint: "%", width: 16.66}
+      - {click: BackSpace, swipe_up: Clear_all_input, long_click: BackToPreviousSyllable, label_symbol: "全删", symbol_text_size: 10, key_text_size: 24, width: 16.70}
+
+      # Row 4: 符 | 123 | 。 | 空格(上滑英/长按语音) | ， | ↵
+      - {click: Keyboard_symbols, long_click: liquid_keyboard_switch, label_symbol: " ", width: 11.5, height: 46, key_text_size: 16}
+      - {click: Keyboard_number, width: 11.5, height: 46, key_text_size: 15}
+      - {click: Key_period_zh, ascii: ".", swipe_up: Key_question_zh, swipe_down: Key_exclam_zh, width: 12, height: 46, key_text_size: 24, key_text_offset_x: 4}
+      - {click: space, label: "ic@keyboard-space", label_symbol: "英", hint: "ic@microphone", swipe_up: Keyboard_en, long_click: VOICE_ASSIST, swipe_left: Left, swipe_right: Right, width: 34, height: 46, key_text_size: 22, symbol_text_size: 11, key_back_color: space_back_color, hilited_key_back_color: hilited_space_back_color}
+      - {click: Key_comma_zh, ascii: ",", swipe_up: Key_semi_zh, swipe_down: Key_colon_zh, width: 12, height: 46, key_text_size: 24, key_text_offset_x: 4}
+      - {click: Return, composing: Return1, long_click: CommitRawInput, label_symbol: " ", width: 19, height: 46, key_text_size: 18, key_back_color: enter_back_color, hilited_key_back_color: hilited_enter_back_color, key_text_color: enter_text_color, hilited_key_text_color: enter_text_color, key_border_color: enter_border_color}
+
+  # 反向布局别名（供 Lua F12/F10/F11 单跳 landscape_keyboard 实现竖/横屏双向互切）
+  zrm_17key_alt:
+    name: "自然码17键(切换)"
+    import_preset: zrm_17key_wide
+    landscape_keyboard: zrm_17key_plain
+
+  # 九键全拼方案（点「拼」直接从自然码17键切换至此，保留九键手感不切26键）
+  t9_pinyin:
+    name: "九键全拼"
+    author: "Project-3"
+    ascii_mode: 0
+    reset_ascii_mode: true
+    ascii_keyboard: qwerty_en
+    landscape_keyboard: t9_pinyin_wide
+    landscape_split_percent: 0
+    lock: true
+    width: 22
+    height: 51
+    keyboard_height: 248
+    keys:
+      # Row 0: 空闲快捷条 / 输入时自动切换分词、删音、清空
+      - {click: Home, composing: Split_syllable, label_symbol: " ", width: 16.66, height: 28, key_text_size: 14, key_back_color: strip_back_color, hilited_key_back_color: hilited_strip_back_color, key_text_color: strip_text_color, key_border_color: strip_border_color}
+      - {click: End, composing: BackToPreviousSyllable, label_symbol: " ", width: 16.66, height: 28, key_text_size: 14, key_back_color: strip_back_color, hilited_key_back_color: hilited_strip_back_color, key_text_color: strip_text_color, key_border_color: strip_border_color}
+      - {click: copy, composing: Left, long_click: cut, label_symbol: " ", width: 16.66, height: 28, key_text_size: 14, key_back_color: strip_back_color, hilited_key_back_color: hilited_strip_back_color, key_text_color: strip_text_color, key_border_color: strip_border_color}
+      - {click: paste, composing: Right, long_click: clipboard_window, label_symbol: " ", width: 16.66, height: 28, key_text_size: 14, key_back_color: strip_back_color, hilited_key_back_color: hilited_strip_back_color, key_text_color: strip_text_color, key_border_color: strip_border_color}
+      - {click: select_all, composing: CommitRawInput, long_click: undo, label_symbol: " ", width: 16.66, height: 28, key_text_size: 14, key_back_color: strip_back_color, hilited_key_back_color: hilited_strip_back_color, key_text_color: strip_text_color, key_border_color: strip_border_color}
+      - {click: Tab, composing: Clear_input, long_click: redo, label_symbol: " ", width: 16.70, height: 28, key_text_size: 14, key_back_color: strip_back_color, hilited_key_back_color: hilited_strip_back_color, key_text_color: strip_text_color, key_border_color: strip_border_color}
+
+      # Row 1: ， | 1(分词) | 2(ABC) | 3(DEF) | ⌫
+      - {click: Key_comma_zh, swipe_up: Key_dunhao, swipe_down: Key_ellipsis, width: 16, key_text_size: 22, key_text_offset_x: 3, key_back_color: numpad_back_color, hilited_key_back_color: hilited_numpad_back_color, key_border_color: numpad_border_color}
+      - {click: "1", label: "分词", label_symbol: "1", swipe_up: Key_num_1, swipe_down: "@", hint: "@", width: 22, key_text_size: 17}
+      - {click: "2", label: "ABC", label_symbol: "2", swipe_up: Key_num_2, width: 22, key_text_size: 21}
+      - {click: "3", label: "DEF", label_symbol: "3", swipe_up: Key_num_3, width: 22, key_text_size: 21}
+      - {click: BackSpace, swipe_up: Clear_all_input, long_click: BackToPreviousSyllable, label_symbol: "全删", symbol_text_size: 10, key_text_size: 24, width: 18}
+
+      # Row 2: 。 | 4(GHI) | 5(JKL) | 6(MNO) | 重输
+      - {click: Key_period_zh, swipe_up: pair_quotes, swipe_down: pair_parens, width: 16, key_text_size: 22, key_text_offset_x: 3, key_back_color: numpad_back_color, hilited_key_back_color: hilited_numpad_back_color, key_border_color: numpad_border_color}
+      - {click: "4", label: "GHI", label_symbol: "4", swipe_up: Key_num_4, width: 22, key_text_size: 21}
+      - {click: "5", label: "JKL", label_symbol: "5", swipe_up: Key_num_5, width: 22, key_text_size: 21}
+      - {click: "6", label: "MNO", label_symbol: "6", swipe_up: Key_num_6, width: 22, key_text_size: 21}
+      - {click: Clear_input, label: "重输", label_symbol: " ", key_text_size: 17, width: 18}
+
+      # Row 3: ？ | 7(PQRS) | 8(TUV) | 9(WXYZ) | ！
+      - {click: Key_question_zh, swipe_up: Key_semi_zh, swipe_down: Key_colon_zh, width: 16, key_text_size: 20, key_back_color: numpad_back_color, hilited_key_back_color: hilited_numpad_back_color, key_border_color: numpad_border_color}
+      - {click: "7", label: "PQRS", label_symbol: "7", swipe_up: Key_num_7, width: 22, key_text_size: 20}
+      - {click: "8", label: "TUV", label_symbol: "8", swipe_up: Key_num_8, width: 22, key_text_size: 21}
+      - {click: "9", label: "WXYZ", label_symbol: "9", swipe_up: Key_num_9, width: 22, key_text_size: 20}
+      - {click: Key_exclam_zh, swipe_up: pair_book, swipe_down: pair_brackets, width: 18, key_text_size: 21, key_back_color: numpad_back_color, hilited_key_back_color: hilited_numpad_back_color, key_border_color: numpad_border_color}
+
+      # Row 4: 符 | 123 | 英 | 空格(上滑英/长按语音) | 。 | ↵
+      - {click: Keyboard_symbols, long_click: liquid_keyboard_switch, label_symbol: " ", width: 11.5, height: 47, key_text_size: 16}
+      - {click: Keyboard_number, width: 11.5, height: 47, key_text_size: 15}
+      - {click: Keyboard_en, label: "英", width: 12, height: 47, key_text_size: 16}
+      - {click: space, label: "ic@keyboard-space", label_symbol: "英", hint: "ic@microphone", swipe_up: Keyboard_en, long_click: VOICE_ASSIST, swipe_left: Left, swipe_right: Right, width: 34, height: 47, key_text_size: 22, symbol_text_size: 11, key_back_color: space_back_color, hilited_key_back_color: hilited_space_back_color}
+      - {click: Key_period_zh, ascii: ".", swipe_up: Key_question_zh, swipe_down: Key_exclam_zh, width: 12, height: 47, key_text_size: 24, key_text_offset_x: 4}
+      - {click: Return, composing: Return1, long_click: CommitRawInput, label_symbol: " ", width: 19, height: 47, key_text_size: 18, key_back_color: enter_back_color, hilited_key_back_color: hilited_enter_back_color, key_text_color: enter_text_color, hilited_key_text_color: enter_text_color, key_border_color: enter_border_color}
+
+  t9_pinyin_wide:
+    name: "九键全拼(展开)"
+    author: "Project-3"
+    ascii_mode: 0
+    reset_ascii_mode: true
+    ascii_keyboard: qwerty_en
+    landscape_split_percent: 0
+    lock: false
+    width: 17
+    height: 50
+    keyboard_height_land: 244
+    keys:
+      - {click: Home, composing: Split_syllable, label_symbol: " ", width: 16.66, height: 27, key_text_size: 13.5, key_back_color: strip_back_color, hilited_key_back_color: hilited_strip_back_color, key_text_color: strip_text_color, key_border_color: strip_border_color}
+      - {click: End, composing: BackToPreviousSyllable, label_symbol: " ", width: 16.66, height: 27, key_text_size: 13.5, key_back_color: strip_back_color, hilited_key_back_color: hilited_strip_back_color, key_text_color: strip_text_color, key_border_color: strip_border_color}
+      - {click: copy, composing: Left, long_click: cut, label_symbol: " ", width: 16.66, height: 27, key_text_size: 13.5, key_back_color: strip_back_color, hilited_key_back_color: hilited_strip_back_color, key_text_color: strip_text_color, key_border_color: strip_border_color}
+      - {click: paste, composing: Right, long_click: clipboard_window, label_symbol: " ", width: 16.66, height: 27, key_text_size: 13.5, key_back_color: strip_back_color, hilited_key_back_color: hilited_strip_back_color, key_text_color: strip_text_color, key_border_color: strip_border_color}
+      - {click: select_all, composing: CommitRawInput, long_click: undo, label_symbol: " ", width: 16.66, height: 27, key_text_size: 13.5, key_back_color: strip_back_color, hilited_key_back_color: hilited_strip_back_color, key_text_color: strip_text_color, key_border_color: strip_border_color}
+      - {click: Tab, composing: Clear_input, long_click: redo, label_symbol: " ", width: 16.70, height: 27, key_text_size: 13.5, key_back_color: strip_back_color, hilited_key_back_color: hilited_strip_back_color, key_text_color: strip_text_color, key_border_color: strip_border_color}
+
+      - {click: Key_comma_zh, width: 11, key_text_size: 22, key_text_offset_x: 3, key_back_color: numpad_back_color, hilited_key_back_color: hilited_numpad_back_color, key_border_color: numpad_border_color}
+      - {click: Key_period_zh, width: 11, key_text_size: 22, key_text_offset_x: 3, key_back_color: numpad_back_color, hilited_key_back_color: hilited_numpad_back_color, key_border_color: numpad_border_color}
+      - {click: Key_dunhao, width: 11, key_text_size: 21, key_text_offset_x: 3, key_back_color: numpad_back_color, hilited_key_back_color: hilited_numpad_back_color, key_border_color: numpad_border_color}
+      - {click: "1", label: "分词", label_symbol: "1", swipe_up: Key_num_1, swipe_down: "@", hint: "@", width: 17, key_text_size: 17}
+      - {click: "2", label: "ABC", label_symbol: "2", swipe_up: Key_num_2, width: 17, key_text_size: 21}
+      - {click: "3", label: "DEF", label_symbol: "3", swipe_up: Key_num_3, width: 17, key_text_size: 21}
+      - {click: BackSpace, swipe_up: Clear_all_input, long_click: BackToPreviousSyllable, label_symbol: "全删", symbol_text_size: 10, key_text_size: 24, width: 16}
+
+      - {click: Key_question_zh, width: 11, key_text_size: 20, key_back_color: numpad_back_color, hilited_key_back_color: hilited_numpad_back_color, key_border_color: numpad_border_color}
+      - {click: Key_exclam_zh, width: 11, key_text_size: 20, key_back_color: numpad_back_color, hilited_key_back_color: hilited_numpad_back_color, key_border_color: numpad_border_color}
+      - {click: Key_colon_zh, width: 11, key_text_size: 20, key_back_color: numpad_back_color, hilited_key_back_color: hilited_numpad_back_color, key_border_color: numpad_border_color}
+      - {click: "4", label: "GHI", label_symbol: "4", swipe_up: Key_num_4, width: 17, key_text_size: 21}
+      - {click: "5", label: "JKL", label_symbol: "5", swipe_up: Key_num_5, width: 17, key_text_size: 21}
+      - {click: "6", label: "MNO", label_symbol: "6", swipe_up: Key_num_6, width: 17, key_text_size: 21}
+      - {click: Clear_input, label: "重输", label_symbol: " ", key_text_size: 17, width: 16}
+
+      - {click: pair_quotes, width: 11, key_text_size: 16, key_back_color: numpad_back_color, hilited_key_back_color: hilited_numpad_back_color, key_border_color: numpad_border_color}
+      - {click: pair_parens, width: 11, key_text_size: 16, key_back_color: numpad_back_color, hilited_key_back_color: hilited_numpad_back_color, key_border_color: numpad_border_color}
+      - {click: Key_ellipsis, width: 11, key_text_size: 18, key_back_color: numpad_back_color, hilited_key_back_color: hilited_numpad_back_color, key_border_color: numpad_border_color}
+      - {click: "7", label: "PQRS", label_symbol: "7", swipe_up: Key_num_7, width: 17, key_text_size: 20}
+      - {click: "8", label: "TUV", label_symbol: "8", swipe_up: Key_num_8, width: 17, key_text_size: 21}
+      - {click: "9", label: "WXYZ", label_symbol: "9", swipe_up: Key_num_9, width: 17, key_text_size: 20}
+      - {click: Key_semi_zh, width: 16, key_text_size: 20, key_back_color: numpad_back_color, hilited_key_back_color: hilited_numpad_back_color, key_border_color: numpad_border_color}
+
+      - {click: Keyboard_symbols, long_click: liquid_keyboard_switch, label_symbol: " ", width: 11.5, height: 46, key_text_size: 16}
+      - {click: Keyboard_number, width: 11.5, height: 46, key_text_size: 15}
+      - {click: Keyboard_en, label: "英", width: 12, height: 46, key_text_size: 16}
+      - {click: space, label: "ic@keyboard-space", label_symbol: "英", hint: "ic@microphone", swipe_up: Keyboard_en, long_click: VOICE_ASSIST, swipe_left: Left, swipe_right: Right, width: 34, height: 46, key_text_size: 21, symbol_text_size: 11, key_back_color: space_back_color, hilited_key_back_color: hilited_space_back_color}
+      - {click: Key_period_zh, ascii: ".", swipe_up: Key_question_zh, swipe_down: Key_exclam_zh, width: 12, height: 46, key_text_size: 23, key_text_offset_x: 4}
+      - {click: Return, composing: Return1, long_click: CommitRawInput, label_symbol: " ", width: 19, height: 46, key_text_size: 17, key_back_color: enter_back_color, hilited_key_back_color: hilited_enter_back_color, key_text_color: enter_text_color, hilited_key_text_color: enter_text_color, key_border_color: enter_border_color}
+
+  # 备用：26 键中文方案（rime_ice / double_pinyin）
+  rime_ice:
+    name: "26键中文(全拼/双拼)"
+    author: "Project-3"
+    ascii_mode: 0
+    reset_ascii_mode: true
+    ascii_keyboard: qwerty_en
+    landscape_keyboard: rime_ice_wide
+    landscape_split_percent: 0
+    lock: true
+    width: 10
+    height: 51
+    keyboard_height: 248
+    keys:
+      - {click: Home, composing: Split_syllable, label_symbol: " ", width: 16.66, height: 28, key_text_size: 14, key_back_color: strip_back_color, hilited_key_back_color: hilited_strip_back_color, key_text_color: strip_text_color, key_border_color: strip_border_color}
+      - {click: End, composing: BackToPreviousSyllable, label_symbol: " ", width: 16.66, height: 28, key_text_size: 14, key_back_color: strip_back_color, hilited_key_back_color: hilited_strip_back_color, key_text_color: strip_text_color, key_border_color: strip_border_color}
+      - {click: copy, composing: Left, long_click: cut, label_symbol: " ", width: 16.66, height: 28, key_text_size: 14, key_back_color: strip_back_color, hilited_key_back_color: hilited_strip_back_color, key_text_color: strip_text_color, key_border_color: strip_border_color}
+      - {click: paste, composing: Right, long_click: clipboard_window, label_symbol: " ", width: 16.66, height: 28, key_text_size: 14, key_back_color: strip_back_color, hilited_key_back_color: hilited_strip_back_color, key_text_color: strip_text_color, key_border_color: strip_border_color}
+      - {click: select_all, composing: CommitRawInput, long_click: undo, label_symbol: " ", width: 16.66, height: 28, key_text_size: 14, key_back_color: strip_back_color, hilited_key_back_color: hilited_strip_back_color, key_text_color: strip_text_color, key_border_color: strip_border_color}
+      - {click: Tab, composing: Clear_input, long_click: redo, label_symbol: " ", width: 16.70, height: 28, key_text_size: 14, key_back_color: strip_back_color, hilited_key_back_color: hilited_strip_back_color, key_text_color: strip_text_color, key_border_color: strip_border_color}
+
+      - {click: q, label: Q, swipe_up: "1", label_symbol: "1", swipe_down: "!", hint: "!", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: w, label: W, swipe_up: "2", label_symbol: "2", swipe_down: "@", hint: "@", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: e, label: E, swipe_up: "3", label_symbol: "3", swipe_down: "#", hint: "#", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: r, label: R, swipe_up: "4", label_symbol: "4", swipe_down: "$", hint: "$", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: t, label: T, swipe_up: "5", label_symbol: "5", swipe_down: "%", hint: "%", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: y, label: Y, swipe_up: "6", label_symbol: "6", swipe_down: "^", hint: "^", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: u, label: U, swipe_up: "7", label_symbol: "7", swipe_down: "&", hint: "&", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: i, label: I, swipe_up: "8", label_symbol: "8", swipe_down: "*", hint: "*", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: o, label: O, swipe_up: "9", label_symbol: "9", swipe_down: pair_parens, hint: "()", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: p, label: P, swipe_up: "0", label_symbol: "0", swipe_down: "-", hint: "-", key_text_size: 22, symbol_text_size: 10.5}
+
+      - {click: a, label: A, swipe_up: "~", label_symbol: "~", swipe_down: Key_backtick, width: 15, key_text_size: 22, symbol_text_size: 10.5}
+      - {click: s, label: S, swipe_up: "_", label_symbol: "_", swipe_down: "=", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: d, label: D, swipe_up: "+", label_symbol: "+", swipe_down: "/", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: f, label: F, swipe_up: Key_backslash, label_symbol: "\\", swipe_down: "|", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: g, label: G, swipe_up: Key_colon, label_symbol: ":", swipe_down: ";", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: h, label: H, swipe_up: pair_brackets, label_symbol: "[]", swipe_down: "<", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: j, label: J, swipe_up: pair_braces, label_symbol: "{}", swipe_down: ">", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: k, label: K, swipe_up: pair_quotes, label_symbol: "“”", swipe_down: Key_dquote, key_text_size: 22, symbol_text_size: 10.5}
+      - {click: l, label: L, swipe_up: pair_book, label_symbol: "《》", swipe_down: Key_quote, width: 15, key_text_size: 22, symbol_text_size: 10.5}
+
+      - {click: Shift_L, width: 15, key_text_size: 22}
+      - {click: z, label: Z, swipe_up: undo, label_symbol: " ", swipe_down: Key_dunhao, key_text_size: 22}
+      - {click: x, label: X, swipe_up: cut, label_symbol: " ", swipe_down: Key_ellipsis, key_text_size: 22}
+      - {click: c, label: C, swipe_up: copy, label_symbol: " ", swipe_down: "?", key_text_size: 22}
+      - {click: v, label: V, swipe_up: paste, label_symbol: " ", swipe_down: "|", key_text_size: 22}
+      - {click: b, label: B, swipe_up: Home, label_symbol: " ", swipe_down: End, key_text_size: 22}
+      - {click: n, label: N, swipe_up: Left, label_symbol: " ", swipe_down: Down, key_text_size: 22}
+      - {click: m, label: M, swipe_up: Up, label_symbol: " ", swipe_down: Right, key_text_size: 22}
+      - {click: BackSpace, swipe_up: Clear_all_input, long_click: BackToPreviousSyllable, label_symbol: "全删", symbol_text_size: 10, width: 15, key_text_size: 22}
+
+      - {click: Keyboard_symbols, long_click: liquid_keyboard_switch, width: 11.5, height: 47, key_text_size: 16}
+      - {click: Keyboard_number, width: 11.5, height: 47, key_text_size: 15}
+      - {click: Key_comma_zh, ascii: ",", width: 10, height: 47, key_text_size: 22, key_text_offset_x: 3}
+      - {click: space, label: "ic@keyboard-space", label_symbol: "英", hint: "ic@microphone", swipe_up: Keyboard_en, long_click: VOICE_ASSIST, swipe_left: Left, swipe_right: Right, width: 31, height: 47, key_text_size: 21, symbol_text_size: 11, key_back_color: space_back_color, hilited_key_back_color: hilited_space_back_color}
+      - {click: Key_period_zh, ascii: ".", width: 10, height: 47, key_text_size: 22, key_text_offset_x: 3}
+      - {click: Keyboard_en, label: "英", width: 10, height: 47, key_text_size: 16}
+      - {click: Return, composing: Return1, long_click: CommitRawInput, label_symbol: " ", width: 16, height: 47, key_text_size: 17, key_back_color: enter_back_color, hilited_key_back_color: hilited_enter_back_color, key_text_color: enter_text_color, hilited_key_text_color: enter_text_color, key_border_color: enter_border_color}
+
+  rime_ice_wide:
+    name: "26键中文(横屏/展开)"
+    import_preset: rime_ice
+
+  double_pinyin:
+    name: "26键自然码"
+    import_preset: rime_ice
+
+  # 优化版百度紧凑风格 26 键英文键盘（上滑英/点英直达，无空缺边距，全键顶标+上下滑符号）
+  qwerty_en:
+    name: "26键英文"
+    author: "Project-3"
+    ascii_mode: 1
+    reset_ascii_mode: true
+    landscape_keyboard: qwerty_en_wide
+    landscape_split_percent: 0
+    lock: false
+    width: 10
+    height: 51
+    keyboard_height: 248
+    keys:
+      # Row 0: 快捷编辑条
+      - {click: Home, label_symbol: " ", width: 16.66, height: 28, key_text_size: 14, key_back_color: strip_back_color, hilited_key_back_color: hilited_strip_back_color, key_text_color: strip_text_color, key_border_color: strip_border_color}
+      - {click: End, label_symbol: " ", width: 16.66, height: 28, key_text_size: 14, key_back_color: strip_back_color, hilited_key_back_color: hilited_strip_back_color, key_text_color: strip_text_color, key_border_color: strip_border_color}
+      - {click: copy, long_click: cut, label_symbol: " ", width: 16.66, height: 28, key_text_size: 14, key_back_color: strip_back_color, hilited_key_back_color: hilited_strip_back_color, key_text_color: strip_text_color, key_border_color: strip_border_color}
+      - {click: paste, long_click: clipboard_window, label_symbol: " ", width: 16.66, height: 28, key_text_size: 14, key_back_color: strip_back_color, hilited_key_back_color: hilited_strip_back_color, key_text_color: strip_text_color, key_border_color: strip_border_color}
+      - {click: select_all, long_click: undo, label_symbol: " ", width: 16.66, height: 28, key_text_size: 14, key_back_color: strip_back_color, hilited_key_back_color: hilited_strip_back_color, key_text_color: strip_text_color, key_border_color: strip_border_color}
+      - {click: Tab, long_click: redo, label_symbol: " ", width: 16.70, height: 28, key_text_size: 14, key_back_color: strip_back_color, hilited_key_back_color: hilited_strip_back_color, key_text_color: strip_text_color, key_border_color: strip_border_color}
+
+      # Row 1: q-p (上滑数字 1-0，下滑常用符号 ! @ # $ % ^ & * ( ))
+      - {click: q, swipe_up: "1", label_symbol: "1", swipe_down: "!", hint: "!", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: w, swipe_up: "2", label_symbol: "2", swipe_down: "@", hint: "@", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: e, swipe_up: "3", label_symbol: "3", swipe_down: "#", hint: "#", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: r, swipe_up: "4", label_symbol: "4", swipe_down: "$", hint: "$", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: t, swipe_up: "5", label_symbol: "5", swipe_down: "%", hint: "%", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: y, swipe_up: "6", label_symbol: "6", swipe_down: "^", hint: "^", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: u, swipe_up: "7", label_symbol: "7", swipe_down: "&", hint: "&", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: i, swipe_up: "8", label_symbol: "8", swipe_down: "*", hint: "*", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: o, swipe_up: "9", label_symbol: "9", swipe_down: "(", hint: "(", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: p, swipe_up: "0", label_symbol: "0", swipe_down: ")", hint: ")", key_text_size: 22, symbol_text_size: 10.5}
+
+      # Row 2: a-l (加宽边缘 A/L 消除空隙，更贴合拇指盲打)
+      - {click: a, swipe_up: "@", label_symbol: "@", width: 15, key_text_size: 22, symbol_text_size: 10.5}
+      - {click: s, swipe_up: "#", label_symbol: "#", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: d, swipe_up: "$", label_symbol: "$", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: f, swipe_up: "%", label_symbol: "%", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: g, swipe_up: "&", label_symbol: "&", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: h, swipe_up: "-", label_symbol: "-", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: j, swipe_up: "_", label_symbol: "_", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: k, swipe_up: "=", label_symbol: "=", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: l, swipe_up: "/", label_symbol: "/", width: 15, key_text_size: 22, symbol_text_size: 10.5}
+
+      # Row 3: Shift | z-m | ⌫(上滑全删)
+      - {click: Shift_L, width: 15, key_text_size: 22}
+      - {click: z, swipe_up: "~", label_symbol: "~", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: x, swipe_up: Key_backtick, label_symbol: "`", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: c, swipe_up: Key_colon, label_symbol: ":", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: v, swipe_up: ";", label_symbol: ";", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: b, swipe_up: Key_quote, label_symbol: "'", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: n, swipe_up: Key_dquote, label_symbol: "\"", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: m, swipe_up: "?", label_symbol: "?", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: BackSpace, swipe_up: Clear_all_input_ascii, label_symbol: "全删", symbol_text_size: 10, width: 15, key_text_size: 22}
+
+      # Row 4: 符 | 123 | , | 空格(上滑中/长按语音) | . | 中 | ↵
+      - {click: Keyboard_symbols, long_click: liquid_keyboard_switch, width: 11.5, height: 47, key_text_size: 16}
+      - {click: Keyboard_number, width: 11.5, height: 47, key_text_size: 15}
+      - {click: ",", width: 10, height: 47, key_text_size: 22}
+      - {click: space, label: "ic@keyboard-space", label_symbol: "中", hint: "ic@microphone", swipe_up: Keyboard_zh, swipe_left: Left, swipe_right: Right, long_click: VOICE_ASSIST, width: 31, height: 47, key_text_size: 21, symbol_text_size: 11, key_back_color: space_back_color, hilited_key_back_color: hilited_space_back_color}
+      - {click: ".", width: 10, height: 47, key_text_size: 22}
+      - {click: Keyboard_zh, label: "中", width: 10, height: 47, key_text_size: 16}
+      - {click: Return, width: 16, height: 47, key_text_size: 17, key_back_color: enter_back_color, hilited_key_back_color: hilited_enter_back_color, key_text_color: enter_text_color, hilited_key_text_color: enter_text_color, key_border_color: enter_border_color}
+
+  qwerty_en_wide:
+    name: "26键英文(展开)"
+    author: "Project-3"
+    ascii_mode: 1
+    reset_ascii_mode: true
+    landscape_split_percent: 0
+    lock: false
+    width: 10
+    height: 50
+    keyboard_height_land: 244
+    keys:
+      - {click: Home, label_symbol: " ", width: 16.66, height: 27, key_text_size: 13.5, key_back_color: strip_back_color, hilited_key_back_color: hilited_strip_back_color, key_text_color: strip_text_color, key_border_color: strip_border_color}
+      - {click: End, label_symbol: " ", width: 16.66, height: 27, key_text_size: 13.5, key_back_color: strip_back_color, hilited_key_back_color: hilited_strip_back_color, key_text_color: strip_text_color, key_border_color: strip_border_color}
+      - {click: copy, long_click: cut, label_symbol: " ", width: 16.66, height: 27, key_text_size: 13.5, key_back_color: strip_back_color, hilited_key_back_color: hilited_strip_back_color, key_text_color: strip_text_color, key_border_color: strip_border_color}
+      - {click: paste, long_click: clipboard_window, label_symbol: " ", width: 16.66, height: 27, key_text_size: 13.5, key_back_color: strip_back_color, hilited_key_back_color: hilited_strip_back_color, key_text_color: strip_text_color, key_border_color: strip_border_color}
+      - {click: select_all, long_click: undo, label_symbol: " ", width: 16.66, height: 27, key_text_size: 13.5, key_back_color: strip_back_color, hilited_key_back_color: hilited_strip_back_color, key_text_color: strip_text_color, key_border_color: strip_border_color}
+      - {click: Tab, long_click: redo, label_symbol: " ", width: 16.70, height: 27, key_text_size: 13.5, key_back_color: strip_back_color, hilited_key_back_color: hilited_strip_back_color, key_text_color: strip_text_color, key_border_color: strip_border_color}
+
+      - {click: q, swipe_up: "1", label_symbol: "1", swipe_down: "!", hint: "!", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: w, swipe_up: "2", label_symbol: "2", swipe_down: "@", hint: "@", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: e, swipe_up: "3", label_symbol: "3", swipe_down: "#", hint: "#", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: r, swipe_up: "4", label_symbol: "4", swipe_down: "$", hint: "$", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: t, swipe_up: "5", label_symbol: "5", swipe_down: "%", hint: "%", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: y, swipe_up: "6", label_symbol: "6", swipe_down: "^", hint: "^", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: u, swipe_up: "7", label_symbol: "7", swipe_down: "&", hint: "&", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: i, swipe_up: "8", label_symbol: "8", swipe_down: "*", hint: "*", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: o, swipe_up: "9", label_symbol: "9", swipe_down: "(", hint: "(", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: p, swipe_up: "0", label_symbol: "0", swipe_down: ")", hint: ")", key_text_size: 22, symbol_text_size: 10.5}
+
+      - {click: a, swipe_up: "@", label_symbol: "@", width: 15, key_text_size: 22, symbol_text_size: 10.5}
+      - {click: s, swipe_up: "#", label_symbol: "#", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: d, swipe_up: "$", label_symbol: "$", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: f, swipe_up: "%", label_symbol: "%", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: g, swipe_up: "&", label_symbol: "&", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: h, swipe_up: "-", label_symbol: "-", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: j, swipe_up: "_", label_symbol: "_", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: k, swipe_up: "=", label_symbol: "=", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: l, swipe_up: "/", label_symbol: "/", width: 15, key_text_size: 22, symbol_text_size: 10.5}
+
+      - {click: Shift_L, width: 15, key_text_size: 22}
+      - {click: z, swipe_up: "~", label_symbol: "~", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: x, swipe_up: Key_backtick, label_symbol: "`", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: c, swipe_up: Key_colon, label_symbol: ":", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: v, swipe_up: ";", label_symbol: ";", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: b, swipe_up: Key_quote, label_symbol: "'", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: n, swipe_up: Key_dquote, label_symbol: "\"", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: m, swipe_up: "?", label_symbol: "?", key_text_size: 22, symbol_text_size: 10.5}
+      - {click: BackSpace, swipe_up: Clear_all_input_ascii, label_symbol: "全删", symbol_text_size: 10, width: 15, key_text_size: 22}
+
+      - {click: Keyboard_symbols, long_click: liquid_keyboard_switch, width: 11.5, height: 46, key_text_size: 16}
+      - {click: Keyboard_number, width: 11.5, height: 46, key_text_size: 15}
+      - {click: ",", width: 10, height: 46, key_text_size: 22}
+      - {click: space, label: "ic@keyboard-space", label_symbol: "中", hint: "ic@microphone", swipe_up: Keyboard_zh, swipe_left: Left, swipe_right: Right, long_click: VOICE_ASSIST, width: 31, height: 46, key_text_size: 21, symbol_text_size: 11, key_back_color: space_back_color, hilited_key_back_color: hilited_space_back_color}
+      - {click: ".", width: 10, height: 46, key_text_size: 22}
+      - {click: Keyboard_zh, label: "中", width: 10, height: 46, key_text_size: 16}
+      - {click: Return, width: 16, height: 46, key_text_size: 17, key_back_color: enter_back_color, hilited_key_back_color: hilited_enter_back_color, key_text_color: enter_text_color, hilited_key_text_color: enter_text_color, key_border_color: enter_border_color}
+
+  number:
+    name: "数字键盘"
+    author: "Project-3"
+    ascii_mode: 1
+    width: 20
+    height: 54
+    keys:
+      - {click: "+", key_text_size: 22}
+      - {click: "1", key_text_size: 24}
+      - {click: "2", key_text_size: 24}
+      - {click: "3", key_text_size: 24}
+      - {click: BackSpace, swipe_up: Clear_all_input_ascii, label_symbol: "全删", symbol_text_size: 10, key_text_size: 23}
+
+      - {click: "-", key_text_size: 22}
+      - {click: "4", key_text_size: 24}
+      - {click: "5", key_text_size: 24}
+      - {click: "6", key_text_size: 24}
+      - {click: "#", key_text_size: 22}
+
+      - {click: "*", key_text_size: 22}
+      - {click: "7", key_text_size: 24}
+      - {click: "8", key_text_size: 24}
+      - {click: "9", key_text_size: 24}
+      - {click: "/", key_text_size: 22}
+
+      - {click: Keyboard_default, key_text_size: 16}
+      - {click: "=", key_text_size: 22}
+      - {click: "0", key_text_size: 24}
+      - {click: ".", key_text_size: 24}
+      - {click: Return, key_text_size: 17, key_back_color: enter_back_color, hilited_key_back_color: hilited_enter_back_color, key_text_color: enter_text_color, hilited_key_text_color: enter_text_color, key_border_color: enter_border_color}
+
+  symbols:
+    name: "符号键盘"
+    author: "Project-3"
+    ascii_mode: 1
+    width: 10
+    height: 44
+    keys:
+      - {click: "1", key_text_size: 22}
+      - {click: "2", key_text_size: 22}
+      - {click: "3", key_text_size: 22}
+      - {click: "4", key_text_size: 22}
+      - {click: "5", key_text_size: 22}
+      - {click: "6", key_text_size: 22}
+      - {click: "7", key_text_size: 22}
+      - {click: "8", key_text_size: 22}
+      - {click: "9", key_text_size: 22}
+      - {click: "0", key_text_size: 22}
+
+      - {click: Key_comma_zh, key_text_size: 21}
+      - {click: Key_period_zh, key_text_size: 21}
+      - {click: Key_question_zh, key_text_size: 20}
+      - {click: Key_exclam_zh, key_text_size: 20}
+      - {click: Key_colon_zh, key_text_size: 20}
+      - {click: Key_semi_zh, key_text_size: 20}
+      - {click: Key_dunhao, key_text_size: 21}
+      - {click: pair_quotes, key_text_size: 18}
+      - {click: Key_ellipsis, key_text_size: 18}
+      - {click: Key_quote, key_text_size: 21}
+
+      - {click: "（", key_text_size: 20}
+      - {click: "）", key_text_size: 20}
+      - {click: "《", key_text_size: 20}
+      - {click: "》", key_text_size: 20}
+      - {click: "【", key_text_size: 20}
+      - {click: "】", key_text_size: 20}
+      - {click: "「", key_text_size: 20}
+      - {click: "」", key_text_size: 20}
+      - {click: "{", key_text_size: 20}
+      - {click: "}", key_text_size: 20}
+
+      - {click: "~", key_text_size: 20}
+      - {click: "@", key_text_size: 20}
+      - {click: "#", key_text_size: 20}
+      - {click: "$", key_text_size: 20}
+      - {click: "%", key_text_size: 20}
+      - {click: "^", key_text_size: 20}
+      - {click: "&", key_text_size: 20}
+      - {click: "*", key_text_size: 20}
+      - {click: "-", key_text_size: 20}
+      - {click: "=", key_text_size: 20}
+
+      - {click: "+", key_text_size: 20}
+      - {click: "_", key_text_size: 20}
+      - {click: "/", key_text_size: 20}
+      - {click: Key_backslash, key_text_size: 20}
+      - {click: "|", key_text_size: 20}
+      - {click: "<", key_text_size: 20}
+      - {click: ">", key_text_size: 20}
+      - {click: "[", key_text_size: 20}
+      - {click: "]", key_text_size: 20}
+      - {click: BackSpace, swipe_up: Clear_all_input_ascii, label_symbol: "全删", symbol_text_size: 10, key_text_size: 21}
+
+      - {click: Keyboard_default, width: 18, height: 46, key_text_size: 16}
+      - {click: Keyboard_number, width: 14, height: 46, key_text_size: 16}
+      - {click: liquid_keyboard_switch, width: 14, height: 46, key_text_size: 16}
+      - {click: space, width: 34, height: 46, key_text_size: 21, key_back_color: space_back_color, hilited_key_back_color: hilited_space_back_color}
+      - {click: Return, width: 20, height: 46, key_text_size: 17, key_back_color: enter_back_color, hilited_key_back_color: hilited_enter_back_color, key_text_color: enter_text_color, hilited_key_text_color: enter_text_color, key_border_color: enter_border_color}

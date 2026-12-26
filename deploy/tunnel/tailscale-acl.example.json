@@ -1,0 +1,15 @@
+{
+  "comment": "Tailscale ACL 最小权限片段：若使用 Tailscale 替代 SSH 反向隧道，将中转服务器 标记为 tag:dmz-relay、自托管服务器 标记为 tag:origin，严格禁止中转节点访问家庭 LAN、HA、PC 与 SSH。",
+  "tagOwners": {
+    "tag:dmz-relay": ["autogroup:admin"],
+    "tag:origin": ["autogroup:admin"]
+  },
+  "acls": [
+    {
+      "comment": "允许中转回退节点仅访问 自托管服务器 的 voice-asr (8781)；如不需要中转反代 WebDAV，删掉 8780",
+      "action": "accept",
+      "src": ["tag:dmz-relay"],
+      "dst": ["tag:origin:8781", "tag:origin:8780"]
+    }
+  ]
+}

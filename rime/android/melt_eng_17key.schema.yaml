@@ -1,0 +1,27 @@
+# Rime schema
+# encoding: utf-8
+#
+# 17 键专用英文次翻译器（仅供安卓 zrm_17key 挂载使用）
+# 将 26 个英文字母折叠为 17 键代表键码，使中文模式下中英混输正常联想。
+# 映射（首字母代表合键）：
+#   WE->w  RT->r  YU->y  IO->i  SD->s  FG->f  JK->j  XC->x  BN->b
+# 其余单键：q, p, a, h, l, z, v, m 保持不变。
+
+schema:
+  schema_id: melt_eng_17key
+  name: "Easy English (17键)"
+  version: "1"
+  description: |
+    17 键英文次翻译器，复用 melt_eng 词典与独立 prism。
+
+speller:
+  alphabet: zyxwvutsrqponmlkjihgfedcbaZYXWVUTSRQPONMLKJIHGFEDCBA
+  delimiter: " '"
+  algebra:
+    - xlit/ABCDEFGHIJKLMNOPQRSTUVWXYZ/abcdefghijklmnopqrstuvwxyz/
+    - xlit/etuodgkcn/wryisfjxb/
+
+translator:
+  dictionary: melt_eng
+  prism: melt_eng_17key
+  spelling_hints: 9

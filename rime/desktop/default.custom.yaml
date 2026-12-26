@@ -1,0 +1,27 @@
+# encoding: utf-8
+# 桌面端（Windows 小狼毫 Weasel / macOS 鼠须管 Squirrel）全局配置
+# 注意：桌面端严禁启用 zrm_17key（17键合键方案仅供安卓虚拟键盘使用）。
+patch:
+  schema_list:
+    - schema: double_pinyin  # 默认：自然码双拼（标准26键）
+    - schema: rime_ice       # 备用：雾凇全拼
+
+  menu/page_size: 7
+
+  # 统一 Shift 切换中英文习惯（短按 Shift 提交当前编码并切换）
+  ascii_composer:
+    good_old_caps_lock: true
+    switch_key:
+      Shift_L: commit_code
+      Shift_R: commit_code
+      Caps_Lock: clear
+      Eisu_toggle: clear
+
+  # 统一翻页与选字快捷键（- / = 与 , / . 翻页，[ / ] 以词定字）
+  key_binder/bindings/+:
+    - { when: has_menu, accept: minus, send: Page_Up }
+    - { when: has_menu, accept: equal, send: Page_Down }
+    - { when: paging, accept: comma, send: Page_Up }
+    - { when: has_menu, accept: period, send: Page_Down }
+    - { when: has_menu, accept: bracketleft, send: bracketleft }
+    - { when: has_menu, accept: bracketright, send: bracketright }

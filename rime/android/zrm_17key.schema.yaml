@@ -1,0 +1,289 @@
+# Rime schema
+# encoding: utf-8
+#
+# 安卓同文输入法 (Trime) 专用：自然码双拼 17 键合键方案
+# 与用户截图键位完全一致：
+#   Row 1: Q  | WE | RT | YU | IO | P
+#   Row 2: A  | SD | FG | H  | JK | L
+#   Row 3: Z  | XC | V  | BN | M  | ⌫
+# 每个合键发送左侧首字母作为代表键码：
+#   e->w  t->r  u->y  o->i  d->s  g->f  k->j  c->x  n->b
+# 17 个合法代表键码：{q,w,r,y,i,p,a,s,f,h,j,l,z,x,v,b,m}
+#
+# 重要：
+# - 本方案与 double_pinyin / rime_ice 共享 dictionary: my_rime_ice，共用一份 userdb。
+# - 本方案使用独立的 prism: zrm_17key，严禁在桌面端启用。
+# - preedit_format 必须为空 []，避免套用 26 键转换后显示错乱。
+
+schema:
+  schema_id: zrm_17key
+  name: "自然码17键"
+  version: "2"
+  author:
+    - "Based on rime-ice double_pinyin (Dvel)"
+  description: |
+    雾凇拼音 · 自然码双拼 17 键合键方案（Trime 折叠屏/竖屏/横屏通用）
+  dependencies:
+    - melt_eng_17key
+    - radical_pinyin
+
+switches:
+  - name: ascii_mode
+    states: [ 中, Ａ ]
+  - name: ascii_punct
+    states: [ 。，, ．， ]
+  - name: traditionalization
+    reset: 0
+    states: [ 简, 繁 ]
+  - name: emoji
+    states: [ 💀, 😄 ]
+    reset: 1
+  - name: full_shape
+    states: [ 半角, 全角 ]
+  - name: search_single_char
+    states: [ 正常, 单字 ]
+    abbrev: [ 词, 单 ]
+  # 连打时只更新提示和按键文字，避免换键盘取消另一根手指的按压。
+  - name: auto_syl_bar
+    reset: 0
+    states: [ 连打选音, 实时选音 ]
+
+engine:
+  processors:
+    - lua_processor@*select_character
+    - ascii_composer
+    - lua_processor@*zrm17_pinyin_picker*processor
+    - recognizer
+    - key_binder
+    - speller
+    - punctuator
+    - selector
+    - navigator
+    - express_editor
+  segmentors:
+    - ascii_segmentor
+    - matcher
+    - abc_segmentor
+    - affix_segmentor@radical_lookup
+    - punct_segmentor
+    - fallback_segmentor
+  translators:
+    - punct_translator
+    - script_translator
+    - lua_translator@*date_translator
+    - lua_translator@*lunar
+    - lua_translator@*uuid
+    - table_translator@custom_phrase
+    - table_translator@melt_eng
+    - table_translator@cn_en
+    - table_translator@radical_lookup
+    - lua_translator@*unicode
+    - lua_translator@*number_translator
+    - lua_translator@*calc_translator
+    - lua_translator@*force_gc
+  filters:
+    - lua_filter@*corrector
+    - reverse_lookup_filter@radical_reverse_lookup
+    - lua_filter@*autocap_filter
+    - lua_filter@*pin_cand_filter
+    - lua_filter@*reduce_english_filter
+    - simplifier@emoji
+    - simplifier@traditionalize
+    - lua_filter@*search@radical_pinyin
+    - uniquifier
+    - lua_filter@*zrm17_pinyin_picker*candidates
+
+date_translator:
+  date: date
+  time: time
+  week: week
+  datetime: datetime
+  timestamp: timestamp
+  datezh: datezh
+  dateen: dateen
+
+lunar: lunar
+lunar_template: "{干支年}{生肖}年{俗称农历月}{农历日}"
+uuid: uuid
+
+reduce_english_filter:
+  mode: custom
+  idx: 2
+  words: [
+    aid, ann, bail, bait, bam, band, bans, bat, bay, bend, bent, benz,
+    cab, cad, cam, cans, cap, chad, chan, chap, chef, chin, chip,
+    dab, dag, dam, dent, dew, dial, diet, dim, din, dip, dis, dub, dug,
+    fab, fax, fog, fur, gag, gain, gal, gas, gel, gum, gut,
+    hail, ham, hat, hay, hem, hen, hip, hub, hug, hum, hut,
+    lab, lad, lag, laid, lam, lap, lat, law, lay, led, leg, lid, lip, lit, lob, lug,
+    mad, mag, man, map, mat, men, met, mid, mob, mop, mud, mug, mum,
+    nap, net, nib, nip, nod, nut, pad, pal, pan, pat, paw, pay, pen, pet, pic, pie, pin, pit, pod, pop, pot, pub,
+    rag, ram, ran, rap, rat, red, rib, rid, rig, rim, rip, rob, rod, rub, rug, rum, run,
+    sad, sag, sat, saw, set, sin, sip, sir, sit, sob, son, sub, sum, sun,
+    tab, tag, tan, tap, tar, tax, ten, tin, tip, top, tub, tug,
+    van, vat, vet, wag, war, wet, win, wit, won, yam, yap, yes, yet, zip
+  ]
+
+pin_cand_filter:
+  - "s\t的"
+
+# 主翻译器：与 double_pinyin / rime_ice 共享 my_rime_ice 词库与 userdb
+translator:
+  dictionary: my_rime_ice
+  # 不自动补齐尚未输入的长词，保留已输入的整词、短词和单字。
+  enable_word_completion: false
+  prism: zrm_17key
+  spelling_hints: 8
+  always_show_comments: true
+  initial_quality: 1.2
+  comment_format:
+    - xform/^/［/
+    - xform/$/］/
+  # 17 键合键模式下禁止套用 26 键自然码 preedit_format，仅隐藏逐音锁定的下划线
+  preedit_format:
+    - xform/_//
+
+custom_phrase:
+  dictionary: ""
+  user_dict: custom_phrase_zrm_17key
+  db_class: stabledb
+  enable_completion: false
+  enable_sentence: false
+  initial_quality: 99
+
+melt_eng:
+  dictionary: melt_eng
+  prism: melt_eng_17key
+  enable_sentence: false
+  enable_user_dict: false
+  initial_quality: 1.0
+  comment_format:
+    - xform/.*//
+
+cn_en:
+  dictionary: ""
+  user_dict: en_dicts/cn_en_zrm_17key
+  db_class: stabledb
+  enable_completion: true
+  enable_sentence: false
+  initial_quality: 0.5
+  comment_format:
+    - xform/^.+$//
+
+emoji:
+  option_name: emoji
+  opencc_config: emoji.json
+  inherit_comment: false
+
+traditionalize:
+  option_name: traditionalization
+  opencc_config: s2t.json
+  tips: none
+  tags: [ abc, number, gregorian_to_lunar ]
+
+punctuator:
+  __include: default:/punctuator
+  full_shape:
+    __include: default:/punctuator/full_shape
+  half_shape:
+    __include: default:/punctuator/half_shape
+  symbols:
+    __include: symbols_caps_v:/symbols
+
+radical_lookup:
+  tag: radical_lookup
+  dictionary: radical_pinyin
+  enable_user_dict: false
+  prefix: "uU"
+  tips: "  〔拆字〕"
+  comment_format:
+    - erase/^.*$//
+
+radical_reverse_lookup:
+  tags: [ radical_lookup ]
+  dictionary: my_rime_ice
+
+recognizer:
+  import_preset: default
+  patterns:
+    punct: "^V([0-9]|10|[A-Za-z]+)$"
+    radical_lookup: "^uU[a-z]+$"
+    unicode: "^U[a-f0-9]+"
+    number: "^R[0-9]+[.]?[0-9]*"
+    calculator: "^cC.+"
+    gregorian_to_lunar: "^N[0-9]{1,8}"
+
+key_binder:
+  import_preset: default
+  search: "`"
+  bindings:
+    - { when: always, accept: Control+Shift+1, select: t9_pinyin }
+
+editor:
+  bindings:
+    space: confirm
+    Return: commit_raw_input
+    Control+Return: commit_script_text
+    Control+Shift+Return: commit_comment
+    BackSpace: revert
+    Delete: delete
+    Control+BackSpace: back_syllable
+    Control+Delete: delete_candidate
+    Escape: cancel
+
+speller:
+  alphabet: "zyxwvutsrqponmlkjihgfedcbaZYXWVUTSRQPONMLKJIHGFEDCBA`_'"
+  initials: "zyxwvutsrqponmlkjihgfedcbaZYXWVUTSRQPONMLKJIHGFEDCBA_"
+  delimiter: " '"
+  algebra:
+    # 以下与 iDvel/rime-ice double_pinyin.schema.yaml 自然码规则完全一致
+    - erase/^xx$/
+    - derive/^([jqxy])u$/$1v/
+    - derive/^([aoe])([ioun])$/$1$1$2/
+    - xform/^([aoe])(ng)?$/$1$1$2/
+    - xform/iu$/Ⓠ/
+    - xform/[iu]a$/Ⓦ/
+    - xform/[uv]an$/Ⓡ/
+    - xform/[uv]e$/Ⓣ/
+    - xform/ing$|uai$/Ⓨ/
+    - xform/^sh/Ⓤ/
+    - xform/^ch/Ⓘ/
+    - xform/^zh/Ⓥ/
+    - xform/uo$/Ⓞ/
+    - xform/[uv]n$/Ⓟ/
+    - xform/(.)i?ong$/$1Ⓢ/
+    - xform/[iu]ang$/Ⓓ/
+    - xform/(.)en$/$1Ⓕ/
+    - xform/(.)eng$/$1Ⓖ/
+    - xform/(.)ang$/$1Ⓗ/
+    - xform/ian$/Ⓜ/
+    - xform/(.)an$/$1Ⓙ/
+    - xform/iao$/Ⓒ/
+    - xform/(.)ao$/$1Ⓚ/
+    - xform/(.)ai$/$1Ⓛ/
+    - xform/(.)ei$/$1Ⓩ/
+    - xform/ie$/Ⓧ/
+    - xform/ui$/Ⓥ/
+    - xform/(.)ou$/$1Ⓑ/
+    - xform/in$/Ⓝ/
+    - xlit/ⓆⓌⓇⓉⓎⓊⒾⓄⓅⓈⒹⒻⒼⒽⓂⒿⒸⓀⓁⓏⓍⓋⒷⓃ/qwrtyuiopsdfghmjcklzxvbn/
+    # 保留精确 26 键自然码（a_b 供逐音锁定），同时把无下划线形式折叠为 17 键规范字母
+    - derive/^(.)(.)$/$1_$2/
+    - xform/^e([a-z])$/w$1/
+    - xform/^([a-z])e$/$1w/
+    - xform/^t([a-z])$/r$1/
+    - xform/^([a-z])t$/$1r/
+    - xform/^u([a-z])$/y$1/
+    - xform/^([a-z])u$/$1y/
+    - xform/^o([a-z])$/i$1/
+    - xform/^([a-z])o$/$1i/
+    - xform/^d([a-z])$/s$1/
+    - xform/^([a-z])d$/$1s/
+    - xform/^g([a-z])$/f$1/
+    - xform/^([a-z])g$/$1f/
+    - xform/^k([a-z])$/j$1/
+    - xform/^([a-z])k$/$1j/
+    - xform/^c([a-z])$/x$1/
+    - xform/^([a-z])c$/$1x/
+    - xform/^n([a-z])$/b$1/
+    - xform/^([a-z])n$/$1b/
