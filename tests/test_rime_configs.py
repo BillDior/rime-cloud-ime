@@ -287,6 +287,11 @@ class TestRimeConfigs(unittest.TestCase):
         for kb_id in ("zrm_17key", "zrm_17key_wide", "zrm_17key_plain"):
             letters = [k for k in preset_kbs[kb_id]["keys"] if k.get("combo", "").startswith("Roll_")]
             self.assertEqual(len(letters), 17)
+            q = next(key for key in letters if key["click"] == "q")
+            self.assertEqual(preset_keys[q["swipe_down"]]["commit"], ".")
+            self.assertEqual(q["hint"], ".")
+            self.assertTrue(any(k.get("click") == "Key_period_zh" for k in preset_kbs[kb_id]["keys"]))
+            self.assertEqual(preset_keys["Key_period_zh"]["commit"], "。")
             seen = set()
             for key in letters:
                 label = key["label"].lower()

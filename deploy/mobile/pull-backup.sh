@@ -22,10 +22,10 @@ gzip -t "$tmp"
 tar -tzf "$tmp" > contents.tmp
 grep -qx 'dicts/my_custom.dict.yaml' contents.tmp
 grep -qx 'dicts/custom_phrase_double.txt' contents.tmp
-if grep -Ev '^(dicts/(my_custom.dict.yaml|custom_phrase_double.txt|blacklist.txt)|sync/[a-zA-Z0-9_-]+/my_rime_ice.userdb.txt)$' contents.tmp >/dev/null; then
+if grep -Ev '^(dicts/(my_custom\.dict\.yaml|custom_phrase_double\.txt|blacklist\.txt)|sync/[a-zA-Z0-9_-]+/(my_rime_ice\.userdb\.txt|associations-v1\.json))$' contents.tmp >/dev/null; then
     exit 1
 fi
-count=$(grep -c '^sync/' contents.tmp || true)
+count=$(grep -c '^sync/[^/]*/my_rime_ice\.userdb\.txt$' contents.tmp || true)
 # An empty server must never rotate away the last real user data.
 if [ "$count" = 0 ] && [ -e has-snapshots ]; then exit 1; fi
 if [ "$count" -gt 0 ]; then touch has-snapshots; fi

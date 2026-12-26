@@ -8,19 +8,20 @@
 
 | 想做什么 | 从这里开始 |
 | --- | --- |
-| 在 Android 上打字 | [下载 v14 ARM64 APK](https://github.com/BillDior/rime-cloud-ime/releases/download/v14/trime-zrm17-v14-arm64.apk) · [发布说明与校验值](https://github.com/BillDior/rime-cloud-ime/releases/tag/v14) · [安装指南](clients/trime-bibi/START.md) |
-| 自己构建 Android 客户端 | 准备 Python 3.12、Git、JDK 17、Android SDK 36 和 Build Tools 35.0.0，运行 `python scripts/build_trime.py --fetch` |
+| 在 Android 上打字 | [下载 v1.1.0 ARM64 APK](https://github.com/BillDior/rime-cloud-ime/releases/download/android-v1.1.0/trime-zrm17-v1.1.0-arm64.apk) · [发布说明与校验值](https://github.com/BillDior/rime-cloud-ime/releases/tag/android-v1.1.0) · [安装指南](clients/trime-bibi/START.md) |
+| 自己构建 Android 客户端 | 准备 Python 3.12、Git、JDK 17、Android SDK 36 和 Build Tools 35.0.0，[准备上游缓存及构建万象版](clients/trime-bibi/README.md) |
 | 在手机和电脑间同步学习词 | [自建同步服务](deploy/mobile/README.md)，各端导入同一份服务器配置，逐台授权 |
 | 在小狼毫里直接同步 | [Windows x64 托盘集成版](https://github.com/BillDior/rime-cloud-ime/releases/download/weasel-cloud-v1.0.1/WeaselCloud-0.18.0-x64-Setup-1.0.1.exe) · [安装与还原](clients/weasel-cloud/README.md)，需要已安装官方小狼毫 0.18.0 |
 | 在桌面上使用独立同步工具 | [Windows / macOS 独立版](https://github.com/BillDior/rime-cloud-ime/releases/tag/desktop-sync-v1.0.0) · [接入说明](clients/desktop-sync/README.md) |
-| 使用语音 | Android 可选接入独立的「说点啥」应用，长按空格输入。[手机本地模型与测速](clients/trime-bibi/README.md) · [自托管 Qwen3-ASR](services/qwen3-asr/README.md) · [桌面语音](clients/desktop-voice/README.md) |
+| 使用语音 | Android 长按空格输入，支持仅本地 X-ASR、自建 Qwen 服务和「说点啥」。[手机本地模型与测速](clients/trime-bibi/README.md) · [自托管 Qwen3-ASR](services/qwen3-asr/README.md) · [桌面语音](clients/desktop-voice/README.md) |
 
 ## Android
 
-从项目根目录构建。脚本会取得指定版本的同文源码、校验上游 ARM64 APK，并获取缺失的雾凇拼音词库。构建产物位于 `dist/`。开发签名随构建环境而异，覆盖升级前请核对签名并备份词库。手机同步和语音服务都可独立关闭。
+参考[构建指南](clients/trime-bibi/README.md)准备指定版本的同文源码，脚本会校验上游 ARM64 APK 并获取缺失的雾凇拼音词库。构建产物位于 `dist/`。开发签名随构建环境而异，覆盖升级前请核对签名并备份词库。手机同步和语音服务都可独立关闭。
 
 - 点击读音后继续选下一音。退格优先撤销已选读音，可横向浏览更多候选。
-- 在双字母键上左右滑可直接输入英文字母。例如 `WE` 左滑输入 `w`，右滑输入 `e`。上下滑输入数字或标点。
+- 双字母键左右滑可直接输入小写字母。长按 `WE`，滑到浮栏的 `w W e E` 之一再松手。按 `H WE L L IO` 后点选音栏「英文」，即可选 `hello`。上下滑输入数字或标点。
+- v1.1.0 万象版覆盖安装后点一次「部署」。个人联想会学习常用中文搭配，长按推荐词可置顶、删除或屏蔽。联想同步默认关闭，使用前请先[更新服务端及备份脚本](deploy/mobile/README.md)。
 - 支持紧凑和舒展两套主题。展开折叠屏时可在虚拟键盘设置中选择宽屏模式，关闭额外自动分割。
 - 可选同步入口位于「配置 → 词库服务器」。填写系统信任的 HTTPS 地址，或导入自己的 `rime-cloud.json`。核对地址后再开启「云词库同步」。首次授权见[服务端指南](deploy/mobile/README.md)。
 

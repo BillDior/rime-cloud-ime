@@ -63,6 +63,58 @@ def apply_bans(text, banned):
     return "\n".join(out) + "\n"
 
 
+LINKS_FILE = "associations-v1.json"
+LINKS_LIMIT = 1500
+WORD = re.compile(r"[\u3400-\u9fff]{1,4}")
+
+
+def clean_links(rows, banned):
+    """Accept only bounded aggregate statistics, never session text or a history."""
+    if not isinstance(rows, list) or len(rows) > LINKS_LIMIT:
+        raise ValueError
+    result, seen = [], set()
+    now = int(time.time() * 1000)
+    for row in rows:
+        if not isinstance(row, list) or len(row) != 6:
+            raise ValueError
+        left, right, count, day, flag, changed = row
+        if (not all(isinstance(w, str) and WORD.fullmatch(w) for w in (left, right))
+                or not all(type(x) is int for x in (count, day, flag, changed))
+                or not 0 <= count <= 1000000 or not 0 <= day <= now // 86400000 + 2
+                or flag not in (-2, -1, 0, 1) or not 0 <= changed <= now + 172800000
+                or (flag == 0 and count < 2 and changed == 0) or (flag != 0 and changed == 0)
+                or (left, right) in seen):
+            raise ValueError
+        seen.add((left, right))
+        if not banned.intersection((left, right, left + right)):
+            result.append(row)
+    return result
+
+
+def link_exchange(store, device, rows, banned):
+    # One replacement snapshot per owner. Only send the sum of *other* owners.
+    # The client never uploads that sum. Retrying a sync cannot double the counts.
+    own = clean_links(rows, banned)
+    path = store.sync_dir / device / LINKS_FILE
+    combined = {}
+    for other in sorted(store.sync_dir.glob("*/" + LINKS_FILE)):
+        if other == path or other.is_symlink() or other.parent.is_symlink():
+            continue
+        for left, right, count, day, flag, changed in clean_links(
+                json.loads(other.read_text(encoding="utf-8")), banned):
+            pair = (left, right)
+            entry = combined.setdefault(pair, [left, right, 0, 0, 0, 0])
+            entry[2] = min(1000000, entry[2] + count)
+            entry[3] = max(entry[3], day)
+            if (changed, -flag) > (entry[5], -entry[4]):
+                entry[4:] = [flag, changed]
+    peers = sorted(combined.values(), key=lambda r: (bool(r[4]), r[5], r[3], r[2]), reverse=True)
+    body = json.dumps(own, ensure_ascii=False, separators=(",", ":"))
+    if not path.exists() or path.read_text(encoding="utf-8") != body:
+        _atomic_write_text(path, body)
+    return {"accepted": len(own), "others": peers[:LINKS_LIMIT]}
+
+
 class Hub:
     def __init__(self, root: Path):
         self.root = root
@@ -189,12 +241,15 @@ class Hub:
                 peers[MANAGED] = managed
             if total + len(managed.encode()) > MAX_TOTAL or len(managed.encode()) > MAX_FILE:
                 return 413, {}
+            extra = {}
+            if "linksV1" in req:
+                extra["linksV1"] = link_exchange(store, device, req["linksV1"], banned)
             if data and old != data:
                 if old:
                     self.archive(store, device, old)
                 _atomic_write_text(here, data)
             return 200, {"base": digest(data) if data else "", "peers": peers,
-                         "merge": bool(conflict), "saved": bool(data) and not conflict}
+                         "merge": bool(conflict), "saved": bool(data) and not conflict, **extra}
 
 
 class Public(BaseHTTPRequestHandler):

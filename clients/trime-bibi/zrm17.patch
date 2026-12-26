@@ -1,8 +1,12 @@
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index d712604..06ace08 100644
+index d712604..612569c 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
-@@ -7,11 +7,7 @@
+@@ -4,14 +4,11 @@
+  */
+ @file:Suppress("UnstableApiUsage")
+
++import java.util.Properties
  import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
  plugins {
@@ -15,31 +19,42 @@ index d712604..06ace08 100644
      alias(libs.plugins.aboutlibraries)
      alias(libs.plugins.kotlin.android)
      alias(libs.plugins.kotlin.serialization)
-@@ -19,24 +15,33 @@ plugins {
+@@ -19,24 +16,44 @@ plugins {
      alias(libs.plugins.ksp)
  }
 
-+val buildVersionName = "3.3.13-zrm17"
++val clientVersion = Properties().apply {
++    rootProject.file("../../clients/trime-bibi/version.properties").inputStream().use { load(it) }
++}
++val buildVersionName = clientVersion.getProperty("versionName")
 +val isolatedTypingTest = providers.gradleProperty("isolatedTypingTest").orNull == "true"
  android {
 +    if (isolatedTypingTest) {
 +        sourceSets.getByName("debug").manifest.srcFile("src/typingTest/AndroidManifest.xml")
 +    }
++    if (providers.gradleProperty("withWanxiang").orNull == "true") {
++        sourceSets.getByName("debug").assets.srcDir(rootProject.file("build/wanxiang-assets"))
++        androidResources.noCompress += "gram"
++    }
 +    packaging.jniLibs.useLegacyPackaging = true
      namespace = "com.osfans.trime"
 -    compileSdk = 35
++    sourceSets.getByName("main").java.srcDir(rootProject.file("../../clients/trime-bibi/voice"))
++    sourceSets.getByName("main").java.srcDir(rootProject.file("../../clients/trime-bibi/smart"))
++    sourceSets.getByName("androidTest").java.srcDir(rootProject.file("../../clients/trime-bibi/voice-test"))
 +    compileSdk = 36
      buildToolsVersion = "35.0.0"
 
      defaultConfig {
          applicationId = "com.osfans.trime.bibi"
          minSdk = 21
++        ndk.abiFilters.add("arm64-v8a")
          targetSdk = 35
 -        versionCode = 20260901
 -        versionName = "3.3.12"
 +        testInstrumentationRunner = "com.osfans.trime.VoicePreviewSmoke"
-+        versionCode = 20261231
-+        versionName = "3.3.13-zrm17.14"
++        versionCode = clientVersion.getProperty("versionCode").toInt()
++        versionName = buildVersionName
 
          multiDexEnabled = true
 -        buildConfigField("String", "BUILDER", "\"${project.builder}\"")
@@ -50,14 +65,14 @@ index d712604..06ace08 100644
 +        buildConfigField("String", "BUILDER", "\"ZRM17\"")
 +        buildConfigField("String", "BUILD_COMMIT_HASH", "\"378cd8d\"")
 +        buildConfigField("String", "BUILD_GIT_REPO", "\"https://github.com/BryceWG/trime-bibi-keyboard\"")
-+        buildConfigField("String", "BUILD_VERSION_NAME", "\"3.3.13-zrm17\"")
++        buildConfigField("String", "BUILD_VERSION_NAME", "\"$buildVersionName\"")
 +        buildConfigField("String", "LIBRIME_VERSION", "\"BiBi 3.3.13\"")
 +        buildConfigField("String", "OPENCC_VERSION", "\"BiBi 3.3.13\"")
 +        buildConfigField("long", "BUILD_TIMESTAMP", "0L")
      }
 
      base {
-@@ -52,22 +57,13 @@ android {
+@@ -52,22 +69,13 @@ android {
                  getDefaultProguardFile("proguard-android-optimize.txt"),
                  "proguard-rules.pro",
              )
@@ -76,13 +91,22 @@ index d712604..06ace08 100644
          debug {
 -            applicationIdSuffix = ".debug"
 +            applicationIdSuffix = if (isolatedTypingTest) ".zrm17.typingtest" else ".zrm17"
-+            isDebuggable = false
++            isDebuggable = isolatedTypingTest
 
 -            resValue("string", "trime_app_name", "@string/app_name_debug")
 +            resValue("string", "trime_app_name", "@string/app_name_zrm17")
          }
          all {
              // remove META-INF/version-control-info.textproto
+@@ -158,6 +166,8 @@ android.applicationVariants.all {
+
+ dependencies {
+     ksp(project(":codegen"))
++    implementation(files(rootProject.file("../apk/sherpa-onnx-static-link-onnxruntime-2.0.4.aar")))
++    implementation(files(rootProject.file("../apk/okhttp-4.12.0.jar"), rootProject.file("../apk/okio-jvm-3.6.0.jar")))
+     implementation(libs.kotlinx.coroutines)
+     implementation(libs.kotlinx.serialization.json)
+     implementation(libs.androidx.activity)
 diff --git a/app/src/androidTest/java/com/osfans/trime/SpeechProbeSmoke.kt b/app/src/androidTest/java/com/osfans/trime/SpeechProbeSmoke.kt
 new file mode 100644
 index 0000000..13d1c6e
@@ -148,13 +172,16 @@ index 0000000..13d1c6e
 +}
 diff --git a/app/src/androidTest/java/com/osfans/trime/TypingEngine.kt b/app/src/androidTest/java/com/osfans/trime/TypingEngine.kt
 new file mode 100644
-index 0000000..9079494
+index 0000000..9fa5833
 --- /dev/null
 +++ b/app/src/androidTest/java/com/osfans/trime/TypingEngine.kt
-@@ -0,0 +1,390 @@
+@@ -0,0 +1,687 @@
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +package com.osfans.trime
 +
++import com.osfans.trime.smart.Associations
++import com.osfans.trime.worker.CloudSync
++import com.osfans.trime.worker.HubProfile
 +import android.app.Activity
 +import android.app.Instrumentation
 +import android.content.Intent
@@ -210,7 +237,7 @@ index 0000000..9079494
 +        check(fixture != original)
 +        val file = File(dir, lua)
 +        file.parentFile!!.mkdirs()
-+        if (file.createNewFile()) file.writeText(fixture)
++        file.writeText(fixture) // Replace only the isolated fixture when upgrading the test app.
 +        check(file.readText() == fixture)
 +        val session = RimeDaemon.createSession("typing-engine")
 +        val collector = launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
@@ -248,10 +275,13 @@ index 0000000..9079494
 +                    try {
 +                        withContext(Dispatchers.Main) { ThemeManager.init(activity.resources.configuration) }
 +                        measure(activity, report)
++                        clearComposition()
 +                    } finally {
 +                        withContext(Dispatchers.Main) { activity.finish() }
 +                    }
 +                }
++                val cert = File(context.getExternalFilesDir(null), "localhost-hub-test.crt")
++                if (cert.isFile) withContext(Dispatchers.IO) { checkSync(context, cert, report) }
 +            }
 +        } finally {
 +            collector.cancelAndJoin()
@@ -259,10 +289,47 @@ index 0000000..9079494
 +        }
 +    }
 +
++    // Optional loopback-only fixture. No WorkManager scheduling or live device enrollment.
++    private suspend fun checkSync(context: android.content.Context, cert: File, report: Bundle) {
++        check(context.packageName.endsWith(".typingtest"))
++        val settings = CloudSync.prefs(context)
++        val profile = HubProfile.parse(org.json.JSONObject().put("url", "https://127.0.0.1:28789")
++            .put("certificate", cert.readText()).toString())
++        val model = Associations.instance
++        model.enabled = true
++        model.emptyLocal()
++        try {
++            settings.edit().clear().putString("profile", profile.encoded).putBoolean("enabled", true).apply()
++            model.record(listOf("下班" to "回家"))
++            model.record(listOf("下班" to "回家"))
++            val client = CloudSync.Client(context)
++            check(!client.synchronize()) { "new device must start pending" }
++            check(client.synchronize())
++            check("联想" !in settings.getString("last", "").orEmpty())
++            check(model.suggest("下班", true).none { it.text == "运动" })
++            settings.edit().putBoolean(Associations.SYNC, true).apply()
++            repeat(2) {
++                check(client.synchronize())
++                check("联想 1 条" in settings.getString("last", "").orEmpty())
++                check(model.suggest("下班", true).first().text == "运动")
++                check(model.export().length() == 1)
++            }
++            model.disconnect()
++            check(model.suggest("下班", true).single().text == "回家")
++            report.putString("peers", "PASS HTTPS opt-in, two-way, retry, no re-export, disconnect")
++        } finally {
++            settings.edit().clear().apply()
++            model.emptyLocal()
++        }
++    }
++
 +    private class Board(activity: Activity, id: String) : KeyboardActionListener, KeyboardView.Host {
 +        override val service: TrimeInputMethodService get() = error("No system IME")
 +        override val popup: PopupDelegate get() = error("Preview disabled")
 +        override val labelEnter = "Enter"
++        override fun literal(text: String) { lastCommit = text }
++        var englishTaps = 0
++        override fun toggleEnglish() { englishTaps++ }
 +        override fun onPress(keyEventCode: Int) {}
 +        override fun onRelease(keyEventCode: Int) {}
 +        var lastCommit = ""
@@ -311,7 +378,238 @@ index 0000000..9079494
 +        for (c in raw) processKey(c.code)
 +    }
 +
++    private suspend fun RimeApi.checkSpellingStrip(activity: Activity, report: Bundle) {
++        enter("ywhvywhvyi")
++        val before = candidates.map { it.text }
++        val row = checkNotNull(spellingCached) { "missing native spelling span" }
++        check(row.groups.map { it.number } == (1..5).toList())
++        check(row.groups[0].readings == listOf("ye", "she", "shua"))
++        check(row.groups[1].readings == listOf("hui"))
++        val taps = mutableListOf<Pair<Int, Int>>()
++        for (id in listOf("s_yw", "w_yw", "p_yw")) {
++            withContext(Dispatchers.Main) {
++                val pad = Board(activity, if (id in ThemeManager.activeTheme.presetKeyboards) id else when (id[0]) {
++                    'w' -> "zrm_17key_wide"
++                    'p' -> "zrm_17key_plain"
++                    else -> schema
++                })
++                with(pad) {
++                    fun exact(n: Int) = View.MeasureSpec.makeMeasureSpec(n, View.MeasureSpec.EXACTLY)
++                    val width = model.minWidth
++                    view.showReadings(row) { _, group, slot -> taps.add(group to slot) }
++                    view.measure(exact(width), exact(model.height))
++                    view.layout(0, 0, width, model.height)
++                    val scroll = view.getChildAt(view.childCount - 1) as SpellingStrip
++                    check(view.getChildAt(4).visibility == View.VISIBLE)
++                    val english = (0 until view.childCount).map { view.getChildAt(it) }
++                        .filterIsInstance<TextView>().single { it.text == "英文" }
++                    check(english.width > 0 && english.x + english.width <= scroll.x + 1) { "English overlaps $id" }
++                    // TextView posts performClick on the attached window's main queue.
++                    activity.setContentView(view)
++                    frame(view) {}
++                    touch.down(4, english)
++                    touch.up(4)
++                    withTimeout(1500L) { while (englishTaps == 0) delay(10) }
++                    check(englishTaps == 1) { "English button not clickable on $id" }
++                    view.setEnglish(true)
++                    check(english.isSelected)
++                    view.setEnglish(false)
++                    val dx = scroll.width * .23f
++                    touch.down(4, scroll, dx)
++                    touch.move(4, -dx, dt = 60)
++                    touch.move(4, -dx, dt = 60)
++                    val left = scroll.scrollX
++                    check(left > 0) { "no scrolling during drag: $id" }
++                    touch.move(4, .6f * dx, dt = 70)
++                    check(scroll.scrollX in 1 until left) { "no mid-drag reversal: $id" }
++                    touch.move(4, 0f, dt = 250)
++                    touch.up(4)
++                    val atRest = scroll.scrollX
++                    check(atRest > 0)
++                    touch.down(4, scroll, -dx)
++                    touch.move(4, dx, dt = 60)
++                    touch.move(4, dx * 2, dt = 80)
++                    touch.move(4, 0f, dt = 250)
++                    touch.up(4)
++                    check(scroll.scrollX == 0 && actions.isEmpty() && taps.isEmpty()) { "reverse or stray click: $id" }
++                    view.showReadings(null) { _, _, _ -> error("stale click") }
++                    check(view.getChildAt(0).visibility == View.VISIBLE)
++                }
++            }
++        }
++        check(before == candidates.map { it.text } && getRawInput() == "ywhvywhvyi")
++        val pad = withContext(Dispatchers.Main) {
++            Board(activity, schema).also { board ->
++                activity.setContentView(board.view)
++                board.view.showReadings(row) { _, group, slot -> taps.add(group to slot) }
++            }
++        }
++        frame(pad.view) {}
++        withContext(Dispatchers.Main) {
++            val scroll = pad.view.getChildAt(pad.view.childCount - 1) as SpellingStrip
++            val groupList = (scroll.getChildAt(0) as LinearLayout).getChildAt(0) as LinearLayout
++            val thirdGroup = groupList.getChildAt(2) as LinearLayout
++            val she = thirdGroup.getChildAt(2) as TextView
++            check(she.text.toString() == "she")
++            scroll.scrollTo(thirdGroup.left, 0)
++            val dx = thirdGroup.left + she.left + she.width / 2f - scroll.scrollX - scroll.width / 2f
++            pad.touch.down(4, scroll, dx)
++            pad.touch.up(4)
++        }
++        frame(pad.view) {}
++        check(taps == listOf(3 to 1)) { "tap after scroll: $taps" }
++        check(chooseReading(row, taps.single().first, taps.single().second)) { "choose 3" }
++        check(getRawInput() == "ywhvu_ehvyi") { "wrong third: " + getRawInput() }
++        check(!chooseReading(row, 1, 0)) { "stale tap accepted" }
++        val third = checkNotNull(spellingCached)
++        check(third.groups[2].locked == 1 && third.target == 1)
++        check(chooseReading(third, 1, 2) && getRawInput() == "u_whvu_ehvyi")
++        check(chooseReading(checkNotNull(spellingCached), 3, 0) && getRawInput() == "u_whvy_ehvyi")
++        enter("ywhv")
++        check(chooseReading(checkNotNull(spellingCached), 1, 1))
++        val second = checkNotNull(spellingCached)
++        check(second.target == 2 && chooseReading(second, 2, 0))
++        check(getRawInput() == "u_eh_v")
++        check(chooseReading(checkNotNull(spellingCached), 1, 0) && getRawInput() == "y_eh_v")
++        enter("yw'hvyi")
++        val split = checkNotNull(spellingCached)
++        check(split.groups.map { it.index } == listOf(1, 3, 4))
++        check(chooseReading(split, 3, 0) && getRawInput() == "yw'h_vyi")
++        enter("ywhvvyyi")
++        val short = candidates.indexOfFirst { it.text.length == 2 }
++        check(short >= 0 && selectCandidate(short, false))
++        val rest = checkNotNull(spellingCached) { "missing suffix" }
++        check(rest.groups.size == 2 && rest.groups.first().readings.first() == "zhu") { "wrong suffix" }
++        check(chooseReading(rest, rest.groups.last().index, 1))
++        check(getRawInput().endsWith("vyy_i")) { "wrong selected segment pick" }
++        clearComposition()
++        check(spellingCached == null)
++        report.putString("strip", "PASS 3 layouts, continuous reverse, repeat, stale, locked, delimiter, selected prefix")
++    }
++
++    private suspend fun RimeApi.checkContext(report: Bundle) {
++        setRuntimeOption("_zrm_context_allowed", true)
++        setRuntimeOption("incognito", true)
++        suspend fun begin() {
++            clearComposition()
++            setRuntimeOption("_zrm_context_reset", true)
++        }
++        suspend fun put(keys: String, word: String) {
++            for (c in keys) processKey(c.code)
++            val index = getCandidates(0, 80).indexOfFirst { it.text == word }
++            check(index >= 0 && selectCandidate(index, true) && getRawInput().isEmpty()) { "commit: $word" }
++        }
++        suspend fun first(keys: String): String {
++            for (c in keys) processKey(c.code)
++            return candidates.first().text
++        }
++        begin()
++        val blank = first("qy")
++        begin()
++        put("wi", "我")
++        put("xs", "想")
++        check(first("qy") == "去") { "two commits did not resolve 去" }
++        begin()
++        put("wi", "我")
++        put("xs", "想")
++        setRuntimeOption("_zrm_context_reset", true)
++        check(first("qy") == blank) { "context leaked across fields" }
++        begin()
++        setRuntimeOption("_zrm_context_allowed", false)
++        put("wi", "我")
++        put("xs", "想")
++        check(first("qy") == blank) { "disabled context" }
++        setRuntimeOption("_zrm_context_allowed", true)
++        begin()
++        put("hi", "火")
++        put("iw", "车")
++        check(first("vj") == "站") { "火 + 车" }
++        begin()
++        setRuntimeOption("incognito", false)
++        report.putString("context", "PASS separate commits, reset, disabled; qy=$blank -> 去, 火 + 车 -> 站")
++    }
++
++    private suspend fun RimeApi.checkNextWords(activity: Activity, report: Bundle) {
++        val model = Associations(activity, "isolated-pairs-test")
++        model.emptyLocal()
++        model.enabled = true
++        withContext(Dispatchers.Main) {
++            var picked = ""
++            lateinit var next: com.osfans.trime.smart.WordSession
++            val row = com.osfans.trime.smart.NextRow(activity, { picked = it }, { v, action -> next.change(v, action) })
++            activity.setContentView(row)
++            next = com.osfans.trime.smart.WordSession(model, row::bind)
++            next.commit("下班")
++            next.commit("回家")
++            next.clear()
++            check(model.export().length() == 0)
++            next.commit("下班回家")
++            next.flush()
++            next.clear()
++            check(model.export().length() == 0)
++            next.commit("下班")
++            next.commit("回家")
++            next.flush()
++            next.clear()
++            check(model.export().length() == 1) { "pair segmentation" }
++            next.commit("下班")
++            check(Associations.preferred == listOf("回家"))
++            val list = (row.getChildAt(0) as android.widget.HorizontalScrollView).getChildAt(0) as LinearLayout
++            check(list.getChildAt(0).performClick() && picked == "回家" && row.visibility == View.GONE)
++            next.clear()
++            next.commit("下班")
++            check(list.getChildAt(1).performLongClick() && list.getChildAt(0).performClick())
++            check(model.suggest("下班").first().pin && model.suggest("下班").first().text == "吃饭")
++            check(list.getChildAt(0).performLongClick() && list.getChildAt(2).performClick())
++            check(model.suggest("下班").none { it.text == "吃饭" })
++            check(list.getChildAt(0).performLongClick() && list.getChildAt(1).performClick())
++            check(model.suggest("下班").none { it.text == "回家" })
++            next.clear()
++            model.enabled = false
++            next.commit("下班")
++            check(Associations.preferred.isEmpty() && row.visibility == View.GONE)
++            model.enabled = true
++            model.emptyLocal()
++        }
++        setRuntimeOption("incognito", true)
++        setRuntimeOption("_zrm_context_reset", true)
++        setRuntimeOption("_zrm_context_allowed", true)
++        enter("qy")
++        val original = candidates.first().text
++        val index = candidates.indexOfFirst { it.text == "去" }
++        check(index > 0) { "no alternative for qy: $original / $index" }
++        Associations.preferred = listOf("去")
++        enter("qy")
++        check(candidates.first().text == "去" && getCandidates(0, 1).first().text == "去" &&
++            getCandidates(index, 1).first().text == original) { "remap qy: " + candidates.first().text }
++        check(processKey(32) && commits.toString() == "去") { "personalized space: $commits" }
++        setRuntimeOption("_zrm_context_reset", true)
++        enter("qy")
++        check(selectCandidate(index, true) && commits.toString() == original)
++        setRuntimeOption("_zrm_context_allowed", false)
++        enter("qy")
++        check(candidates.first().text == original)
++        clearComposition()
++        Associations.preferred = emptyList()
++        setRuntimeOption("incognito", false)
++        report.putString("suggest", "PASS segment, undo, threshold, pick, pin, hide, forget, rerank, space, disabled")
++    }
++
 +    private suspend fun RimeApi.measure(activity: Activity, report: Bundle) {
++        if (activity.assets.list("shared")?.contains("wanxiang-lts-zh-hans.gram") == true) checkContext(report)
++        enter("hwlli")
++        check(processKey(0xffc1, 1u) && getRuntimeOption("_zrm_english"))
++        check(getCandidates(0, 10).first().text == "hello") { "English toggle: " + candidates.take(6).map { it.text } }
++        check(selectCandidate(0, true) && !getRuntimeOption("_zrm_english"))
++        check(processKey(0xffc1, 1u))
++        for (c in "firhyb") processKey(c.code)
++        check(getCandidates(0, 10).first().text == "GitHub") { "GitHub: " + candidates.take(6).map { it.text } }
++        processKey(0xffc1, 1u)
++        check(!getRuntimeOption("_zrm_english"))
++        clearComposition()
++        report.putString("english", "PASS folded hello, GitHub, toggle before/after, reset")
++        checkNextWords(activity, report)
++        checkSpellingStrip(activity, report)
 +        val root = withContext(Dispatchers.Main) {
 +            LinearLayout(activity).apply {
 +                orientation = LinearLayout.VERTICAL
@@ -333,6 +631,19 @@ index 0000000..9079494
 +        }
 +        frame(root) {}
 +        withContext(Dispatchers.Main) {
++            with(board) {
++                val target = letter('w')
++                touch.down(4, target)
++                kotlinx.coroutines.delay(AppPrefs.defaultInstance().keyboard.longPressTimeout.getValue().toLong() + 180)
++                val strip = view.getChildAt(view.childCount - 1) as LinearLayout
++                check(strip.childCount == 4 && (strip.getChildAt(3) as android.widget.TextView).text == "E")
++                val dx = strip.x + strip.width * .875f - target.x - target.width / 2f
++                val dy = strip.y + strip.height / 2f - target.y - target.height / 2f
++                touch.move(4, dx, dy)
++                touch.up(4)
++                check(lastCommit == "E" && actions.isEmpty()) { "long press $lastCommit $actions" }
++                report.putString("letter", "PASS hold WE slide E, no duplicate")
++            }
 +            val letters = "qwryipasfhjlzxvbm".map { KeyEvent.KEYCODE_A + (it - 'a') }
 +            val functions = listOf(KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_DEL)
 +            var n = 0
@@ -369,6 +680,15 @@ index 0000000..9079494
 +                    view.layout(0, 0, model.minWidth, model.height)
 +                    val h = letter('h')
 +                    val j = letter('j')
++                    val travel = AppPrefs.defaultInstance().keyboard.swipeTravel.getValue().toFloat()
++                    actions.clear()
++                    touch.down(4, letter('q'))
++                    touch.up(4, dy = 1.1f * travel)
++                    check(actions.size == 1 && lastCommit == ".") { "Q down $base" }
++                    val period = model.keys.first { it.getLabel() == "。" }
++                    touch.down(4, view.getChildAt(period.index))
++                    touch.up(4)
++                    check(actions.size == 2 && lastCommit == "。") { "bottom period $base" }
 +                    sizes.add("$base=${h.width}x${h.height}")
 +                    actions.clear()
 +                    touch.down(4, letter('a'))
@@ -390,6 +710,7 @@ index 0000000..9079494
 +                }
 +            }
 +            report.putString("keyPixels", sizes.joinToString())
++            report.putString("period", "PASS Q down ASCII, bottom Chinese, 3 layouts")
 +        }
 +        suspend fun overlap(code: Int) {
 +            withContext(Dispatchers.Main) {
@@ -915,10 +1236,10 @@ index 0000000..2e897a4
 +}
 diff --git a/app/src/androidTest/java/com/osfans/trime/VoicePreviewSmoke.java b/app/src/androidTest/java/com/osfans/trime/VoicePreviewSmoke.java
 new file mode 100644
-index 0000000..2f11b23
+index 0000000..3bf445f
 --- /dev/null
 +++ b/app/src/androidTest/java/com/osfans/trime/VoicePreviewSmoke.java
-@@ -0,0 +1,83 @@
+@@ -0,0 +1,86 @@
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +package com.osfans.trime;
 +
@@ -932,10 +1253,12 @@ index 0000000..2f11b23
 +import kotlin.Unit;
 +
 +public final class VoicePreviewSmoke extends Instrumentation {
++    private boolean model;
 +    private boolean typing;
 +    private boolean engine;
 +    @Override public void onCreate(Bundle args) {
 +        super.onCreate(args);
++        model = "true".equals(args.getString("model"));
 +        typing = "true".equals(args.getString("typing"));
 +        engine = "true".equals(args.getString("engine"));
 +        start();
@@ -984,11 +1307,12 @@ index 0000000..2f11b23
 +                    catch (Exception expected) { rejected = true; }
 +                    if (!rejected) throw new AssertionError("Invalid origin accepted");
 +                }
-+                checkEditor(); TypingSmoke.run(getTargetContext()); }
-+            catch (Throwable t) { result.putString("error", t.toString()); }
++                checkEditor(); IndependentVoiceSmoke.inline(getTargetContext()); TypingSmoke.run(getTargetContext()); }
++            catch (Throwable t) { result.putString("error", android.util.Log.getStackTraceString(t)); }
 +        });
 +        if (!result.containsKey("error")) {
 +            try {
++                IndependentVoiceSmoke.run(getTargetContext(), result, model);
 +                SpeechProbeSmoke.run();
 +                if (typing) TypingRegression.run(this, result);
 +                if (engine) TypingEngine.run(this, result);
@@ -1012,14 +1336,15 @@ index 0000000..7c27b9e
 +    <string name="app_name_zrm17">ZRM17 preview test</string>
 +</resources>
 diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
-index 5becadf..29a88c4 100644
+index 5becadf..1a03f3d 100644
 --- a/app/src/main/AndroidManifest.xml
 +++ b/app/src/main/AndroidManifest.xml
-@@ -7,12 +7,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
+@@ -7,12 +7,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
  -->
 
  <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 +    <uses-permission android:name="android.permission.INTERNET" />
++    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
      <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
      <uses-permission android:name="android.permission.VIBRATE" />
      <uses-permission android:name="android.permission.RECORD_AUDIO" />
@@ -1029,10 +1354,11 @@ index 5becadf..29a88c4 100644
      <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
      <!-- 权限：访问说点啥外部语音服务（AIDL）（若目标包声明则需请求） -->
      <uses-permission android:name="com.brycewg.asrkb.EXTERNAL_SPEECH" />
-@@ -96,6 +94,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
+@@ -96,6 +95,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
              android:name=".link.MicPermissionActivity"
              android:exported="false" />
 
++        <activity android:name=".link.VoiceSettingsActivity" android:exported="false" android:label="语音输入" />
 +        <activity
 +            android:name=".link.SpeechBenchmarkActivity"
 +            android:exported="false"
@@ -1042,10 +1368,140 @@ index 5becadf..29a88c4 100644
          <activity-alias
              android:name="${applicationId}.MainLauncherAlias"
 diff --git a/app/src/main/java/com/osfans/trime/core/Rime.kt b/app/src/main/java/com/osfans/trime/core/Rime.kt
-index b5b8767..5be8741 100644
+index b5b8767..52786d1 100644
 --- a/app/src/main/java/com/osfans/trime/core/Rime.kt
 +++ b/app/src/main/java/com/osfans/trime/core/Rime.kt
-@@ -236,22 +236,26 @@ class Rime :
+@@ -5,6 +5,7 @@
+
+ package com.osfans.trime.core
+
++import com.osfans.trime.smart.Associations
+ import com.osfans.trime.BuildConfig
+ import com.osfans.trime.data.base.DataManager
+ import com.osfans.trime.data.opencc.OpenCCDictManager
+@@ -46,6 +47,29 @@ class Rime :
+     override var compositionCached = CompositionProto()
+         private set
+
++    @Volatile
++    override var spellingCached: SpellingRow? = null
++        private set
++    private var spellingStart = 0
++    private var spellingTarget = 0
++
++    // Validate and pick in one job. Never send stale clicks to the editor.
++    override suspend fun chooseReading(row: SpellingRow, index: Int, slot: Int): Boolean = withRimeContext {
++        if (row !== spellingCached || row.raw != getRimeRawInput() ||
++            getCurrentRimeSchema() != "zrm_17key" || getRimeOption("ascii_mode") ||
++            row.groups.none { it.index == index && slot in it.readings.indices }
++        ) return@withRimeContext false
++        val flag = "_zrm_pick_$index"
++        setRimeOption(flag, true)
++        val handled = try {
++            processRimeKey(0xffc2 + slot, 4) // Control + F5..F8
++        } finally {
++            setRimeOption(flag, false)
++        }
++        emitResponse()
++        handled
++    }
++
+     override var hasMenu: Boolean = false
+         private set
+
+@@ -132,12 +156,42 @@ class Rime :
+         }.also { Timber.d("simulateKeySequence ${if (it) "success" else "failed"}") }
+     }
+
++    // Rime still owns candidate objects and learning. A two-index swap is its own inverse.
++    private var promoted = 0
++    private fun actual(index: Int) = when (index) {
++        0 -> promoted
++        promoted -> 0
++        else -> index
++    }
++
++    private fun reorder(items: Array<CandidateProto>, status: StatusProto) {
++        promoted = 0
++        val words = Associations.preferred
++        if (items.size < 2 || words.isEmpty() || status.schemaId != "zrm_17key" ||
++            status.isAsciiMode || !status.isComposing || !getRimeOption("_zrm_context_allowed") ||
++            getRimeOption("_zrm_english")) return
++        val raw = getRimeRawInput()
++        // Never override an explicit reading, a selected prefix or a longer sentence.
++        if (raw.length !in 2..8 || raw.any { it !in 'a'..'z' } ||
++            raw.length != 2 * items[0].text.length || spellingStart > 1) return
++        for (word in words) {
++            if (word.length * 2 != raw.length) continue
++            val index = items.indexOfFirst { it.text == word }
++            if (index < 0) continue
++            promoted = index
++            val old = items[0]
++            items[0] = items[index]
++            items[index] = old
++            return
++        }
++    }
++
+     override suspend fun selectCandidate(idx: Int, global: Boolean): Boolean = withRimeContext {
+-        selectRimeCandidate(idx, global).also { emitResponse() }
++        selectRimeCandidate(actual(idx), global).also { emitResponse() }
+     }
+
+     override suspend fun deleteCandidate(idx: Int, global: Boolean): Boolean = withRimeContext {
+-        deleteRimeCandidate(idx, global).also { emitResponse() }
++        deleteRimeCandidate(actual(idx), global).also { emitResponse() }
+     }
+
+     override suspend fun changeCandidatePage(backward: Boolean): Boolean = withRimeContext {
+@@ -165,7 +219,11 @@ class Rime :
+         RimeSchema(getCurrentRimeSchema())
+     }
+
+-    override suspend fun commitComposition(): Boolean = withRimeContext { commitRimeComposition().also { if (it) emitResponse() } }
++    override suspend fun commitComposition(): Boolean = withRimeContext {
++        val ok = if (promoted > 0) selectRimeCandidate(promoted, true) else commitRimeComposition()
++        if (ok) emitResponse()
++        ok
++    }
+
+     override suspend fun clearComposition() = withRimeContext {
+         clearRimeComposition()
+@@ -191,10 +249,21 @@ class Rime :
+         startIndex: Int,
+         limit: Int,
+     ): Array<CandidateProto> = withRimeContext {
+-        getRimeCandidates(startIndex, limit)
++        val result = getRimeCandidates(startIndex, limit)
++        if (promoted != 0 && startIndex <= promoted) {
++            for (slot in listOf(0, promoted)) {
++                val i = slot - startIndex
++                if (i in result.indices) getRimeCandidates(actual(slot), 1).firstOrNull()?.let { result[i] = it }
++            }
++        }
++        result
+     }
+
+     private fun startRime(fullCheck: Boolean) {
++        promoted = 0
++        spellingStart = 0
++        spellingTarget = 0
++        spellingCached = null
+         DataManager.sync()
+         val sharedDataDir = DataManager.sharedDataDir.absolutePath
+         val userDataDir = DataManager.userDataDir.absolutePath
+@@ -211,7 +280,9 @@ class Rime :
+
+     private fun processKeyInner(value: Int, modifiers: Int, isVirtual: Boolean): Boolean {
+         lastAsciiTipsText = asciiTipsText
+-        val handled = processRimeKey(value, modifiers)
++        val handled = if (value == 32 && modifiers == 0 && promoted > 0) {
++            selectRimeCandidate(promoted, true)
++        } else processRimeKey(value, modifiers)
+         emitResponse()
+         if (!handled) {
+             handleRimeMessage(
+@@ -236,22 +307,38 @@ class Rime :
              }
          }
 
@@ -1059,8 +1515,20 @@ index b5b8767..5be8741 100644
 +    // The BiBi 3.3.13 release library uses the unified Trime v3.3.13 JNI response.
 +    private fun emitResponse(commit: (() -> CommitProto)? = null) {
 +        val response = getRimeResponse(getRimeOption("paging_mode"))
++        val status = response.status
++        spellingCached = if (status.schemaId == "zrm_17key" && status.isComposing &&
++            !status.isAsciiMode && spellingTarget > 0
++        ) {
++            val raw = getRimeRawInput()
++            spellingCached?.takeIf { it.raw == raw && it.start == spellingStart && it.target == spellingTarget }
++                ?: SpellingRow.parse(raw, spellingStart, spellingTarget)
++        } else null
 +        handleRimeMessage(4, arrayOf(commit?.invoke() ?: response.commit))
-+        handlePreedit(response.composition)
++        val bulk = response.candidates as? Candidates.Bulk
++        promoted = 0
++        if (bulk != null && bulk.highlighted <= 0) reorder(bulk.candidates, status)
++        handlePreedit(if (promoted == 0) response.composition else
++            response.composition.copy(commitTextPreview = bulk!!.candidates[0].text))
 +        if (response.composition.length <= 0 && lastAsciiTipsText != asciiTipsText) {
              showAsciiSwitchTips()
          }
@@ -1085,7 +1553,35 @@ index b5b8767..5be8741 100644
      }
 
      private fun handlePreedit(composition: CompositionProto) {
-@@ -377,6 +381,8 @@ class Rime :
+@@ -277,15 +364,27 @@ class Rime :
+     private fun handleRimeMessage(it: RimeMessage<*>) {
+         when (it) {
+             is RimeMessage.SchemaMessage -> {
++                promoted = 0
++                spellingCached = null
++                spellingTarget = 0
+                 statusCached = getRimeStatus()
+                 schemaCached = RimeSchema(it.data.id)
+             }
+             is RimeMessage.OptionMessage -> {
++                val name = it.data.option
++                if (name.startsWith("_zrm_span_")) {
++                    val span = name.removePrefix("_zrm_span_")
++                    spellingStart = span.substringBefore('_').toIntOrNull() ?: 0
++                    spellingTarget = span.substringAfter('_').toIntOrNull() ?: 0
++                    return
++                }
++                if (name.startsWith("_zrm_pick_")) return
+                 // Option change won't trigger response update
+                 val status = getRimeStatus()
+                 statusCached = status
+                 updateSchemaCached(status)
+                 if (it.data.option == "ascii_mode") {
++                    if (status.isAsciiMode) spellingCached = null
+                     showAsciiSwitchTips()
+                 }
+             }
+@@ -377,6 +476,8 @@ class Rime :
      }
 
      companion object {
@@ -1094,7 +1590,7 @@ index b5b8767..5be8741 100644
          private val messageFlow_ =
              MutableSharedFlow<RimeMessage<*>>(
                  extraBufferCapacity = 15,
-@@ -493,7 +499,7 @@ class Rime :
+@@ -493,7 +594,7 @@ class Rime :
          ): Array<CandidateProto>
 
          @JvmStatic
@@ -1103,7 +1599,7 @@ index b5b8767..5be8741 100644
 
          @JvmStatic
          fun handleRimeMessage(
-@@ -501,6 +507,9 @@ class Rime :
+@@ -501,6 +602,9 @@ class Rime :
              params: Array<Any>,
          ) {
              val message = RimeMessage.nativeCreate(type, params)
@@ -1113,6 +1609,21 @@ index b5b8767..5be8741 100644
              Timber.d("Handling $message")
              rimeMessageHandlers.forEach { it.invoke(message) }
              messageFlow_.tryEmit(message)
+diff --git a/app/src/main/java/com/osfans/trime/core/RimeApi.kt b/app/src/main/java/com/osfans/trime/core/RimeApi.kt
+index 750858e..e0d3cbf 100644
+--- a/app/src/main/java/com/osfans/trime/core/RimeApi.kt
++++ b/app/src/main/java/com/osfans/trime/core/RimeApi.kt
+@@ -18,6 +18,10 @@ interface RimeApi {
+
+     val compositionCached: CompositionProto
+
++    val spellingCached: SpellingRow?
++
++    suspend fun chooseReading(row: SpellingRow, index: Int, slot: Int): Boolean
++
+     val hasMenu: Boolean
+
+     val paging: Boolean
 diff --git a/app/src/main/java/com/osfans/trime/core/RimeProto.kt b/app/src/main/java/com/osfans/trime/core/RimeProto.kt
 index a692403..c08b70d 100644
 --- a/app/src/main/java/com/osfans/trime/core/RimeProto.kt
@@ -1153,6 +1664,65 @@ index a692403..c08b70d 100644
 +    val candidates: Candidates,
 +    val status: StatusProto,
 +)
+diff --git a/app/src/main/java/com/osfans/trime/core/SpellingRow.kt b/app/src/main/java/com/osfans/trime/core/SpellingRow.kt
+new file mode 100644
+index 0000000..07e3352
+--- /dev/null
++++ b/app/src/main/java/com/osfans/trime/core/SpellingRow.kt
+@@ -0,0 +1,53 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++package com.osfans.trime.core
++
++import com.osfans.trime.util.appContext
++
++// Keep raw composition text out of toString and Rime option names.
++class SpellingRow private constructor(
++    internal val raw: String,
++    internal val start: Int,
++    val target: Int,
++    val groups: List<Group>,
++) {
++    data class Group(val index: Int, val number: Int, val readings: List<String>, val locked: Int)
++
++    companion object {
++        private val table by lazy {
++            appContext.assets.open("zrm17/readings.tsv").bufferedReader().useLines { lines ->
++                lines.associate { line ->
++                    val parts = line.split('\t')
++                    parts.first() to parts.drop(1).map { it.substringBefore(':') to it.substringAfter(':') }
++                }
++            }
++        }
++
++        // Mirror the Lua tokenizer. Its indices count apostrophes, visible numbers do not.
++        internal fun parse(raw: String, start: Int, target: Int): SpellingRow? {
++            if (start !in raw.indices || raw.any { it !in 'a'..'z' && it != '_' && it != '\'' }) return null
++            val groups = mutableListOf<Group>()
++            var pos = start
++            var index = 0
++            var number = 0
++            while (pos < raw.length) {
++                index++
++                if (raw[pos] == '\'') { pos++; continue }
++                number++
++                val locked = raw.getOrNull(pos + 1) == '_'
++                val next = pos + if (locked) 2 else 1
++                if (next >= raw.length || raw[next] !in 'a'..'z') { pos++; continue }
++                val code = raw[pos].toString() + raw[next]
++                pos = next + 1
++                val folded = code.map { c ->
++                    val i = "etuodgkcn".indexOf(c)
++                    if (i < 0) c else "wryisfjxb"[i]
++                }.joinToString("")
++                val entries = table[folded] ?: continue
++                val selected = if (locked) entries.indexOfFirst { it.second == code } else -1
++                groups.add(Group(index, number, entries.map { it.first }, selected))
++            }
++            if (groups.none { it.index == target }) return null
++            return SpellingRow(raw, start, target, groups)
++        }
++    }
++}
 diff --git a/app/src/main/java/com/osfans/trime/data/base/DataManager.kt b/app/src/main/java/com/osfans/trime/data/base/DataManager.kt
 index 7f11361..eeb8295 100644
 --- a/app/src/main/java/com/osfans/trime/data/base/DataManager.kt
@@ -1207,7 +1777,7 @@ index 7f11361..eeb8295 100644
 
          Timber.d("Synced!")
 diff --git a/app/src/main/java/com/osfans/trime/data/prefs/AppPrefs.kt b/app/src/main/java/com/osfans/trime/data/prefs/AppPrefs.kt
-index a4f8641..d679ddd 100644
+index a4f8641..da0a917 100644
 --- a/app/src/main/java/com/osfans/trime/data/prefs/AppPrefs.kt
 +++ b/app/src/main/java/com/osfans/trime/data/prefs/AppPrefs.kt
 @@ -109,7 +109,7 @@ class AppPrefs(
@@ -1219,7 +1789,22 @@ index a4f8641..d679ddd 100644
              R.string.asrkb_aidl_voice_input_summary,
          )
          val asrkbDuckMediaOnRecordEnabled = switch(
-@@ -195,11 +195,11 @@ class AppPrefs(
+@@ -117,14 +117,12 @@ class AppPrefs(
+             ASRKB_DUCK_MEDIA_ON_RECORD,
+             true,
+             R.string.asrkb_duck_media_on_record_summary,
+-            enableUiOn = { asrkbAidlVoiceInputEnabled.getValue() },
+         )
+         val asrkbAidlVoiceToolbarButtonEnabled = switch(
+             R.string.asrkb_aidl_voice_toolbar_button,
+             ASRKB_AIDL_VOICE_TOOLBAR_BUTTON,
+             false,
+             R.string.asrkb_aidl_voice_toolbar_button_summary,
+-            enableUiOn = { asrkbAidlVoiceInputEnabled.getValue() },
+         )
+         val testInputVisible = bool(TEST_INPUT_VISIBLE, true)
+         val testInputExpanded = bool(TEST_INPUT_EXPANDED, true)
+@@ -195,11 +193,11 @@ class AppPrefs(
              ALWAYS(R.string.always),
          }
 
@@ -1233,7 +1818,7 @@ index a4f8641..d679ddd 100644
              0,
              200,
              "%",
-@@ -270,10 +270,10 @@ class AppPrefs(
+@@ -270,10 +268,10 @@ class AppPrefs(
          val swipeTravel = int(
              R.string.key_swipe_travel,
              SWIPE_TRAVEL,
@@ -1246,7 +1831,7 @@ index a4f8641..d679ddd 100644
              10,
              R.string.disable,
              useMinAsDefault = true,
-@@ -285,7 +285,7 @@ class AppPrefs(
+@@ -285,7 +283,7 @@ class AppPrefs(
              0,
              0,
              10000,
@@ -1255,7 +1840,7 @@ index a4f8641..d679ddd 100644
              100,
              R.string.disable,
          )
-@@ -326,7 +326,7 @@ class AppPrefs(
+@@ -326,7 +324,7 @@ class AppPrefs(
              24,
              1,
              100,
@@ -1264,7 +1849,7 @@ index a4f8641..d679ddd 100644
          )
 
          val horizontalCandidateMode = enum(R.string.horizontal_candidate_style, HORIZONTAL_CANDIDATE_MODE, CompactCandidateMode.NEVER_FILL)
-@@ -355,7 +355,7 @@ class AppPrefs(
+@@ -355,7 +353,7 @@ class AppPrefs(
              },
          )
 
@@ -1285,6 +1870,67 @@ index f14bca5..cb764b5 100644
 +            "zrm17.trime",
              R.string.selected_theme_summary,
          )
+
+diff --git a/app/src/main/java/com/osfans/trime/ime/bar/InputBarDelegate.kt b/app/src/main/java/com/osfans/trime/ime/bar/InputBarDelegate.kt
+index 7b4962d..314eeb1 100644
+--- a/app/src/main/java/com/osfans/trime/ime/bar/InputBarDelegate.kt
++++ b/app/src/main/java/com/osfans/trime/ime/bar/InputBarDelegate.kt
+@@ -5,6 +5,7 @@
+
+ package com.osfans.trime.ime.bar
+
++import com.osfans.trime.smart.Associations
+ import android.content.Context
+ import android.os.Build
+ import android.util.Size
+@@ -172,7 +173,7 @@ class InputBarDelegate : InputBroadcastReceiver {
+                 }
+             }
+             asrkbVoiceButton.apply {
+-                val enabled = asrkbAidlVoiceInputEnabled && asrkbAidlVoiceToolbarButtonEnabled
++                val enabled = (com.osfans.trime.link.VoicePrefs.independent(service) || asrkbAidlVoiceInputEnabled) && asrkbAidlVoiceToolbarButtonEnabled
+                 if (enabled) {
+                     visibility = View.VISIBLE
+                     setIcon(if (AsrkbSpeechClient.isHolding()) R.drawable.ic_baseline_stop_24 else R.drawable.ic_baseline_mic_24)
+@@ -184,7 +185,7 @@ class InputBarDelegate : InputBroadcastReceiver {
+                         stopAsrkbVoiceFromToolbar()
+                         return@setOnClickListener
+                     }
+-                    if (!(asrkbAidlVoiceInputEnabled && asrkbAidlVoiceToolbarButtonEnabled)) return@setOnClickListener
++                    if (!((com.osfans.trime.link.VoicePrefs.independent(service) || asrkbAidlVoiceInputEnabled) && asrkbAidlVoiceToolbarButtonEnabled)) return@setOnClickListener
+                     startAsrkbVoiceFromToolbar()
+                 }
+             }
+@@ -212,6 +213,10 @@ class InputBarDelegate : InputBroadcastReceiver {
+         evalAlwaysUiState()
+     }
+
++    internal val nextRow by lazy {
++        com.osfans.trime.smart.NextRow(context, service::commitNextWord, service::changeNextWord)
++    }
++
+     private val candidateUi by lazy {
+         CandidateUi(context, theme, candidate.view).apply {
+             unrollButton.apply {
+@@ -275,6 +280,7 @@ class InputBarDelegate : InputBroadcastReceiver {
+     }
+
+     override fun onCandidateListUpdate(data: RimeMessage.CandidateListMessage.Data) {
++        if (data.candidates.isNotEmpty() && nextRow.visibility == View.VISIBLE) nextRow.bind(emptyList())
+         barStateMachine.push(
+             QuickBarStateMachine.TransitionEvent.CandidatesUpdated,
+             QuickBarStateMachine.BooleanKey.CandidateEmpty to data.candidates.isEmpty(),
+@@ -308,7 +314,10 @@ class InputBarDelegate : InputBroadcastReceiver {
+                     dp(theme.generalStyle.candidateBorder),
+                     dp(theme.generalStyle.candidateBorderRound),
+                 )
+-            add(alwaysUi.root, lParams(matchParent, matchParent))
++            add(android.widget.FrameLayout(context).apply {
++                addView(alwaysUi.root, -1, -1)
++                addView(nextRow, -1, -1)
++            }, lParams(matchParent, matchParent))
+             add(candidateUi.root, lParams(matchParent, matchParent))
+             add(tabUi.root, lParams(matchParent, matchParent))
 
 diff --git a/app/src/main/java/com/osfans/trime/ime/candidates/compact/CompactCandidateDelegate.kt b/app/src/main/java/com/osfans/trime/ime/candidates/compact/CompactCandidateDelegate.kt
 index dd4bdbf..a85e4b9 100644
@@ -1538,9 +2184,18 @@ index 0515a8a..3fa28a6 100644
      }
  }
 diff --git a/app/src/main/java/com/osfans/trime/ime/core/InputView.kt b/app/src/main/java/com/osfans/trime/ime/core/InputView.kt
-index 3aa0a3f..f7831ef 100644
+index 3aa0a3f..fc695c9 100644
 --- a/app/src/main/java/com/osfans/trime/ime/core/InputView.kt
 +++ b/app/src/main/java/com/osfans/trime/ime/core/InputView.kt
+@@ -96,7 +96,7 @@ class InputView(
+     private val enterKeyDisplay: EnterKeyDisplayDelegate by di.instance()
+     private val preedit: PreeditDelegate by di.instance()
+     private val windowManager: BoardWindowManager by di.instance()
+-    private val inputBar: InputBarDelegate by di.instance()
++    internal val inputBar: InputBarDelegate by di.instance()
+     private val keyboardWindow: KeyboardWindow by di.instance()
+     private val liquidWindow: LiquidWindow by di.instance()
+
 @@ -273,10 +273,13 @@ class InputView(
          return insets
      }
@@ -1556,10 +2211,42 @@ index 3aa0a3f..f7831ef 100644
          broadcaster.onStartInput(info)
          if (!restarting) {
 diff --git a/app/src/main/java/com/osfans/trime/ime/core/TrimeInputMethodService.kt b/app/src/main/java/com/osfans/trime/ime/core/TrimeInputMethodService.kt
-index b02f3a9..21fd47f 100644
+index b02f3a9..cc4c417 100644
 --- a/app/src/main/java/com/osfans/trime/ime/core/TrimeInputMethodService.kt
 +++ b/app/src/main/java/com/osfans/trime/ime/core/TrimeInputMethodService.kt
-@@ -352,6 +352,7 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
+@@ -5,6 +5,7 @@
+
+ package com.osfans.trime.ime.core
+
++import com.osfans.trime.smart.Associations
+ import android.annotation.SuppressLint
+ import android.app.Dialog
+ import android.content.IntentFilter
+@@ -51,6 +52,7 @@ import com.osfans.trime.data.theme.ThemeManager
+ import com.osfans.trime.ime.composition.CandidatesView
+ import com.osfans.trime.ime.keyboard.InputFeedbackManager
+ import com.osfans.trime.link.AsrkbClipboardSyncBridge
++import com.osfans.trime.link.AsrkbEditorPrivacy
+ import com.osfans.trime.link.AsrkbSpeechClient
+ import com.osfans.trime.receiver.RimeIntentReceiver
+ import com.osfans.trime.util.any
+@@ -198,10 +200,14 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
+     }
+
+     private fun handleRimeMessage(it: RimeMessage<*>) {
++        if (it is RimeMessage.SchemaMessage || (it is RimeMessage.OptionMessage &&
++            (it.data.option == "ascii_mode" || it.data.option == "_zrm_english") && it.data.value)) {
++            wordSession.clear()
++        }
+         when (it) {
+             is RimeMessage.CommitTextMessage -> {
+                 if (!it.data.text.isNullOrEmpty()) {
+-                    commitText(it.data.text)
++                    commitText(it.data.text, fromRime = true)
+                 }
+             }
+             is RimeMessage.InlinePreeditMessage -> {
+@@ -352,13 +358,21 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
      }
 
      override fun onWindowShown() {
@@ -1567,17 +2254,35 @@ index b02f3a9..21fd47f 100644
          super.onWindowShown()
          asrkbClipboardSyncBridge.windowShown()
          // navbar foreground/background color would reset every time window shows
-@@ -359,6 +360,7 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
+         navBarManager.update(window.window!!)
      }
 
++    override fun onTrimMemory(level: Int) {
++        super.onTrimMemory(level)
++        if (level >= 10 && level != 20) com.osfans.trime.link.XModel.trim()
++    }
++
      override fun onWindowHidden() {
++        AsrkbSpeechClient.cancelIndependent()
 +        com.osfans.trime.worker.CloudSync.keyboardVisible = false
          asrkbClipboardSyncBridge.windowHidden()
          super.onWindowHidden()
      }
-@@ -442,7 +444,10 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
+@@ -441,8 +455,22 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
+             candidatesStart,
              candidatesEnd,
          )
++        if (allowContext) {
++            if (candidatesStart >= 0 && candidatesEnd > candidatesStart) {
++                editorCursor = candidatesStart
++            } else {
++                val moved = oldSelStart != newSelStart || oldSelEnd != newSelEnd
++                if (newSelStart != newSelEnd || (moved && expectedCursor != newSelStart)) resetContext()
++                expectedCursor = -1
++                editorCursor = newSelStart
++            }
++        }
++        AsrkbSpeechClient.selectionChanged(newSelStart, newSelEnd, candidatesStart, candidatesEnd)
          cursorUpdateIndex += 1
 -        handleCursorUpdate(newSelStart, newSelEnd, candidatesStart, candidatesEnd, cursorUpdateIndex)
 +        // A speech draft has its own composing span. Its cursor is unrelated to the Rime code.
@@ -1587,10 +2292,79 @@ index b02f3a9..21fd47f 100644
          inputView?.updateSelection(newSelStart, newSelEnd)
          AsrkbSpeechClient.onEditorEvent(this)
      }
-@@ -582,9 +587,11 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
+@@ -526,11 +554,59 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
+         win.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+     }
+
++    // Context is limited to commits made by Rime in this editor. No surrounding
++    // text is requested from the app, even when the cursor moves.
++    private val wordSession by lazy {
++        com.osfans.trime.smart.WordSession(Associations.instance) { entries ->
++            inputView?.inputBar?.nextRow?.bind(entries)
++        }
++    }
++
++    internal fun onTypingPress(code: Int) {
++        val row = inputView?.inputBar?.nextRow
++        if (row?.visibility == android.view.View.VISIBLE) row.bind(emptyList())
++        if (allowContext && code == KeyEvent.KEYCODE_DEL && !rime.run { statusCached.isComposing }) resetContext()
++    }
++
++    private fun canPredict() = allowContext && rime.run {
++        statusCached.schemaId == "zrm_17key" && !statusCached.isAsciiMode
++    } && Associations.instance.enabled
++
++    internal fun commitNextWord(text: String) {
++        if (!canPredict() || rime.run { statusCached.isComposing } || currentInputConnection == null) return
++        postRimeJob { setRuntimeOption("_zrm_context_reset", true) }
++        commitText(text, fromRime = true)
++    }
++
++    internal fun changeNextWord(item: Associations.Suggestion, action: Int) {
++        if (canPredict() && !rime.run { statusCached.isComposing }) wordSession.change(item, action)
++    }
++
++    private var allowContext = false
++    private var expectedCursor = -1
++    private var editorCursor = -1
++
++    private fun resetContext() {
++        wordSession.clear()
++        postRimeJob { setRuntimeOption("_zrm_context_reset", true) }
++    }
++
+     override fun onStartInput(
+         attribute: EditorInfo,
+         restarting: Boolean,
+     ) {
+         AsrkbSpeechClient.onStartInput(attribute, restarting)
++        val allowed = attribute.inputType and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_TEXT &&
++            AsrkbEditorPrivacy.isEligible(attribute.inputType, attribute.imeOptions)
++        allowContext = allowed
++        wordSession.clear()
++        editorCursor = attribute.initialSelStart
++        expectedCursor = -1
++        postRimeJob {
++            setRuntimeOption("_zrm_english", false)
++            setRuntimeOption("_zrm_context_allowed", allowed)
++            setRuntimeOption("_zrm_context_reset", true)
++        }
+         composingText = ""
+         Timber.d("onStartInput: restarting=$restarting")
+         val isNullType = attribute.inputType and InputType.TYPE_MASK_CLASS == InputType.TYPE_NULL
+@@ -570,6 +646,7 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
+             inputDeviceManager.evaluateOnStartInputView(attribute, this)
+         if (useVirtualKeyboard) {
+             inputView?.startInput(attribute, restarting)
++            AsrkbSpeechClient.prepareVoice(this, attribute)
+         }
+         if (useCandidatesView) {
+             if (currentInputConnection?.monitorCursorAnchor() != true) {
+@@ -582,9 +659,12 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
      }
 
      override fun onFinishInputView(finishingInput: Boolean) {
++        wordSession.clear()
 +        inputView?.cancelTouches()
          Timber.d("onFinishInputView: finishingInput=$finishingInput")
          decorLocationUpdated = false
@@ -1599,17 +2373,55 @@ index b02f3a9..21fd47f 100644
          currentInputConnection?.apply {
              finishComposingText()
              monitorCursorAnchor(false)
-@@ -601,6 +608,8 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
+@@ -592,24 +672,44 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
+         composingText = ""
+         postRimeJob {
+             clearComposition()
++            setRuntimeOption("_zrm_context_reset", true)
++            setRuntimeOption("_zrm_english", false)
+         }
+         InputFeedbackManager.finishInput()
+     }
+
+     override fun onFinishInput() {
++        wordSession.clear()
+         AsrkbSpeechClient.onFinishInput()
++        allowContext = false
++        expectedCursor = -1
++        editorCursor = -1
++        postRimeJob {
++            setRuntimeOption("_zrm_context_allowed", false)
++            setRuntimeOption("_zrm_context_reset", true)
++        }
          super.onFinishInput()
      }
 
+-    fun commitText(text: String) {
 +    internal fun hasInlineComposition() = composingText.isNotEmpty()
 +
-     fun commitText(text: String) {
++    fun commitText(text: String) = commitText(text, fromRime = false)
++
++    private fun commitText(text: String, fromRime: Boolean) {
          val ic = currentInputConnection ?: return
++        if (allowContext) {
++            expectedCursor = if (fromRime && editorCursor >= 0) editorCursor + text.length else -1
++            if (!fromRime) resetContext()
++        }
 
+         // when composing text equals commit content, finish composing text as-is
+-        if (composingText.isNotEmpty() && composingText == text) {
++        val accepted = if (composingText.isNotEmpty() && composingText == text) {
+             ic.finishComposingText()
+         } else {
+             ic.commitText(text, 1)
+         }
++        if (fromRime && accepted && canPredict()) wordSession.commit(text)
++        else wordSession.clear()
+         lastCommittedText = text
+         composingText = ""
+         InputFeedbackManager.textCommitSpeak(text)
 diff --git a/app/src/main/java/com/osfans/trime/ime/keyboard/CommonKeyboardActionListener.kt b/app/src/main/java/com/osfans/trime/ime/keyboard/CommonKeyboardActionListener.kt
-index 3a98b2e..5d6a4c9 100644
+index 3a98b2e..560879d 100644
 --- a/app/src/main/java/com/osfans/trime/ime/keyboard/CommonKeyboardActionListener.kt
 +++ b/app/src/main/java/com/osfans/trime/ime/keyboard/CommonKeyboardActionListener.kt
 @@ -43,12 +43,22 @@ import com.osfans.trime.util.buildIntentFromArgument
@@ -1624,7 +2436,7 @@ index 3a98b2e..5d6a4c9 100644
  import splitties.systemservices.inputMethodManager
  import timber.log.Timber
 
-+// Chinese punctuation must follow previously submitted letters and selection.
++// Punctuation must follow previously submitted letters and selection.
 +// Literal English swipes deliberately leave the composition open.
 +internal suspend fun RimeApi.finishBeforePunctuation(isCurrent: () -> Boolean, send: () -> Unit) {
 +    if (!withContext(Dispatchers.Main) { isCurrent() }) return
@@ -1635,13 +2447,24 @@ index 3a98b2e..5d6a4c9 100644
  class CommonKeyboardActionListener {
      private val di = InputDependencyManager.getInstance().di
 
-@@ -138,7 +148,17 @@ class CommonKeyboardActionListener {
+@@ -117,6 +127,10 @@ class CommonKeyboardActionListener {
+     val listener by lazy {
+         object : KeyboardActionListener {
+             override fun onPress(keyEventCode: Int) {
++                service.onTypingPress(keyEventCode)
++                if (!com.osfans.trime.link.AsrkbSpeechClient.isHolding()) {
++                    com.osfans.trime.link.AsrkbSpeechClient.cancelIndependent()
++                }
+                 InputFeedbackManager.run {
+                     keyPressSound(keyEventCode)
+                     keyPressSpeak(keyEventCode)
+@@ -138,7 +152,17 @@ class CommonKeyboardActionListener {
              override fun onAction(action: KeyAction) {
                  val shouldHandle = when {
                      action.commit.isNotEmpty() -> {
 -                        service.commitText(action.commit)
 +                        val text = action.commit
-+                        if (text.length == 1 && text[0] in "，。？！；：、") {
++                        if (text.length == 1 && text[0] in "，。？！；：、.") {
 +                            val editor = service.currentInputConnection ?: return
 +                            service.postRimeJob {
 +                                finishBeforePunctuation({ service.currentInputConnection === editor }) {
@@ -1655,7 +2478,7 @@ index 3a98b2e..5d6a4c9 100644
                      }
                      KeyboardSwitcher.currentKeyboard.let { keyboard ->
 diff --git a/app/src/main/java/com/osfans/trime/ime/keyboard/GestureFrame.kt b/app/src/main/java/com/osfans/trime/ime/keyboard/GestureFrame.kt
-index d767a0e..811cd91 100644
+index d767a0e..932c9f3 100644
 --- a/app/src/main/java/com/osfans/trime/ime/keyboard/GestureFrame.kt
 +++ b/app/src/main/java/com/osfans/trime/ime/keyboard/GestureFrame.kt
 @@ -8,6 +8,7 @@ package com.osfans.trime.ime.keyboard
@@ -1666,7 +2489,7 @@ index d767a0e..811cd91 100644
  import android.view.MotionEvent
  import android.widget.FrameLayout
  import androidx.lifecycle.findViewTreeLifecycleOwner
-@@ -21,6 +22,153 @@ import kotlin.math.floor
+@@ -21,6 +22,160 @@ import kotlin.math.floor
 
  open class GestureFrame(context: Context) : FrameLayout(context) {
 
@@ -1732,6 +2555,8 @@ index d767a0e..811cd91 100644
 +    private var ordersLetters = false
 +    private var typingPointer = MotionEvent.INVALID_POINTER_ID
 +    internal var onTypingEnd: (() -> Unit)? = null
++    internal var onLetterHold: (() -> Unit)? = null
++    internal var onLetterDone: ((Boolean) -> Unit)? = null
 +    internal var onHighlight: ((Boolean) -> Unit)? = null
 +
 +    internal fun configureKey(key: Key) {
@@ -1763,7 +2588,7 @@ index d767a0e..811cd91 100644
 +        onHighlight?.invoke(active)
 +    }
 +
-+    private fun finishTyping(cancel: Boolean = false) {
++    private fun finishTyping(cancel: Boolean = false, lifted: Boolean = false) {
 +        if (typingPointer == MotionEvent.INVALID_POINTER_ID) return
 +        typingPointer = MotionEvent.INVALID_POINTER_ID
 +        cancelJobs()
@@ -1771,6 +2596,11 @@ index d767a0e..811cd91 100644
 +        target.highlight(false)
 +        corrected = null
 +        onTypingEnd?.invoke()
++        if (isLongPressed && onLetterHold != null) {
++            isLongPressed = false
++            onLetterDone?.invoke(lifted && !cancel)
++            return
++        }
 +        if (cancel) return
 +        if (vibrateOnKeyRelease) InputFeedbackManager.keyPressVibrate(this)
 +        typingSequence?.type(target, lastSwipeBehavior) ?: target.dispatchBehavior(lastSwipeBehavior, false)
@@ -1820,7 +2650,7 @@ index d767a0e..811cd91 100644
      private var touchId = 0
      private var startX = 0f
      private var startY = 0f
-@@ -80,17 +228,58 @@ open class GestureFrame(context: Context) : FrameLayout(context) {
+@@ -80,17 +235,59 @@ open class GestureFrame(context: Context) : FrameLayout(context) {
 
      @SuppressLint("ClickableViewAccessibility")
      override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -1853,6 +2683,7 @@ index d767a0e..811cd91 100644
 +                }
 +                MotionEvent.ACTION_CANCEL -> {
 +                    typingPointer = MotionEvent.INVALID_POINTER_ID
++                    if (isLongPressed) onLetterDone?.invoke(false)
 +                    corrected?.highlight(false)
 +                    corrected = null
 +                    0
@@ -1883,7 +2714,16 @@ index d767a0e..811cd91 100644
 
                  isLongPressed = false
                  slideActivated = false
-@@ -113,45 +302,17 @@ open class GestureFrame(context: Context) : FrameLayout(context) {
+@@ -102,7 +299,7 @@ open class GestureFrame(context: Context) : FrameLayout(context) {
+                 if (vibrateOnKeyPress) InputFeedbackManager.keyPressVibrate(this)
+                 onPress?.invoke()
+
+-                if (hasLongPress || isRepeatable || hasPopup) {
++                if (hasLongPress || isRepeatable || hasPopup || (onLetterHold != null && !secondary)) {
+                     startLongPressJob(currentTouchId)
+                 }
+
+@@ -113,45 +310,18 @@ open class GestureFrame(context: Context) : FrameLayout(context) {
                  if (!isEnabled) return false
                  drawableHotspotChanged(x, y)
 
@@ -1929,13 +2769,14 @@ index d767a0e..811cd91 100644
 -
 +                updateMotion(x, y, event.eventTime)
 +                if (isTypingKey) {
-+                    finishTyping()
++                    if (isLongPressed) onMove?.invoke(x, y, true)
++                    finishTyping(lifted = true)
 +                    return true
 +                }
                  isPressed = false
                  if (vibrateOnKeyRelease) InputFeedbackManager.keyPressVibrate(this)
                  cancelJobs()
-@@ -159,16 +320,20 @@ open class GestureFrame(context: Context) : FrameLayout(context) {
+@@ -159,16 +329,20 @@ open class GestureFrame(context: Context) : FrameLayout(context) {
                  if (slideActivated) {
                      onSlide?.invoke(0, x, y)
                      onCancel?.invoke()
@@ -1958,7 +2799,23 @@ index d767a0e..811cd91 100644
                      return true
                  }
 
-@@ -251,12 +416,40 @@ open class GestureFrame(context: Context) : FrameLayout(context) {
+@@ -225,11 +399,14 @@ open class GestureFrame(context: Context) : FrameLayout(context) {
+             delay(longPressTimeout.toLong())
+             if (touchId != currentTouchId) return@launch
+             if (swipeTriggered || slideActivated) return@launch
++            if (isTypingKey && (typingPointer == MotionEvent.INVALID_POINTER_ID || corrected != null)) return@launch
+             isLongPressed = true
+
+             if (vibrateOnKeyPress) InputFeedbackManager.keyPressVibrate(this@GestureFrame, true)
+
+-            if (isRepeatable) {
++            if (isTypingKey && onLetterHold != null) {
++                onLetterHold?.invoke()
++            } else if (isRepeatable) {
+                 startRepeatJob()
+             } else {
+                 performLongClick()
+@@ -251,12 +428,40 @@ open class GestureFrame(context: Context) : FrameLayout(context) {
          }
      }
 
@@ -2001,7 +2858,7 @@ index d767a0e..811cd91 100644
 
          val velocity = if (elapsed > 0) {
              (distance / elapsed) * 1000f
-@@ -264,12 +457,20 @@ open class GestureFrame(context: Context) : FrameLayout(context) {
+@@ -264,12 +469,20 @@ open class GestureFrame(context: Context) : FrameLayout(context) {
              0f
          }
 
@@ -2027,7 +2884,7 @@ index d767a0e..811cd91 100644
          return if (absDx > absDy) {
              if (dx > 0) KeyBehavior.SWIPE_RIGHT else KeyBehavior.SWIPE_LEFT
          } else {
-@@ -321,6 +522,9 @@ open class GestureFrame(context: Context) : FrameLayout(context) {
+@@ -321,6 +534,9 @@ open class GestureFrame(context: Context) : FrameLayout(context) {
      }
 
      companion object {
@@ -2038,7 +2895,7 @@ index d767a0e..811cd91 100644
          private val swipeVelocity by AppPrefs.defaultInstance().keyboard.swipeVelocity
          private val longPressTimeout by AppPrefs.defaultInstance().keyboard.longPressTimeout
 diff --git a/app/src/main/java/com/osfans/trime/ime/keyboard/KeyView.kt b/app/src/main/java/com/osfans/trime/ime/keyboard/KeyView.kt
-index 468141b..37fb12e 100644
+index 468141b..a395776 100644
 --- a/app/src/main/java/com/osfans/trime/ime/keyboard/KeyView.kt
 +++ b/app/src/main/java/com/osfans/trime/ime/keyboard/KeyView.kt
 @@ -31,7 +31,7 @@ import timber.log.Timber
@@ -2050,7 +2907,7 @@ index 468141b..37fb12e 100644
      private val keyboard: Keyboard,
      private val keyboardView: KeyboardView,
      private val keyboardActionListener: KeyboardActionListener,
-@@ -94,13 +94,15 @@ class KeyView(
+@@ -94,13 +94,27 @@ class KeyView(
 
      init {
          setWillNotDraw(false)
@@ -2063,6 +2920,18 @@ index 468141b..37fb12e 100644
 -        hasPopup = key.popup.isNotEmpty()
 +        typingSequence = keyboardView.typingSequence
 +        configureKey(key)
++        if (isTypingKey && key.hasAction(KeyBehavior.SWIPE_LEFT) && key.hasAction(KeyBehavior.SWIPE_RIGHT)) {
++            val letters = listOf(KeyBehavior.SWIPE_LEFT, KeyBehavior.SWIPE_RIGHT)
++                .mapNotNull { key.getAction(it)?.commit?.singleOrNull() }.distinct()
++            if (letters.isNotEmpty() && letters.all { it in 'a'..'z' }) {
++                val choices = letters.joinToString("") { "$it" + it.uppercaseChar() }
++                onLetterHold = {
++                    dismissPopupPreview()
++                    keyboardView.showChoices(this, choices)
++                }
++                onLetterDone = keyboardView::closeChoices
++            }
++        }
 +        onHighlight = { active ->
 +            setPressedState(active)
 +            if (active) showPopupPreview() else dismissPopupPreview()
@@ -2073,7 +2942,7 @@ index 468141b..37fb12e 100644
 
          onPress = {
              if (keyboard.firstPressedKeyIndex == -1) keyboard.firstPressedKeyIndex = id
-@@ -111,7 +113,7 @@ class KeyView(
+@@ -111,7 +125,7 @@ class KeyView(
 
          onRelease = { behavior, isFromLongPress ->
              Timber.d("KeyView release: label=${key.getLabel()}, behavior=$behavior, fromLongPress=$isFromLongPress")
@@ -2082,7 +2951,7 @@ index 468141b..37fb12e 100644
                  asrkbVoiceHoldController.stopIfStarted()
                  setPressedState(false)
                  dismissPopupPreview()
-@@ -132,7 +134,7 @@ class KeyView(
+@@ -132,7 +146,7 @@ class KeyView(
                  when (behavior) {
                      KeyBehavior.CLICK -> {
                          val pressedIdx = keyboard.firstPressedKeyIndex
@@ -2091,7 +2960,7 @@ index 468141b..37fb12e 100644
                          key.getAction(actionBehavior)?.let { processKeyAction(it, actionBehavior) }
                      }
                      KeyBehavior.DOUBLE_CLICK, KeyBehavior.LAZY_DOUBLE_CLICK,
-@@ -142,10 +144,13 @@ class KeyView(
+@@ -142,10 +156,13 @@ class KeyView(
                      else -> {}
                  }
 
@@ -2108,14 +2977,26 @@ index 468141b..37fb12e 100644
          }
 
          onSwipe = { direction ->
-@@ -202,13 +207,20 @@ class KeyView(
+@@ -196,19 +213,31 @@ class KeyView(
+         }
+
+         onMove = { x, y, isLongPress ->
+-            if (isLongPress && hasPopup) {
++            if (isLongPress && onLetterHold != null) {
++                keyboardView.slideChoice(this, x, y)
++            } else if (isLongPress && hasPopup) {
+                 popup.listener.onPopupAction(PopupAction.ChangeFocusAction(id, x, y))
+             }
          }
 
          onCancel = {
 +            if (keyboard.firstPressedKeyIndex == id) keyboard.firstPressedKeyIndex = -1
              deletedTextBuffer.clear()
 -            asrkbVoiceHoldController.stopIfStarted()
-+            if (isAsrkbVoiceLongPressAction(key.getAction(KeyBehavior.LONG_CLICK))) asrkbVoiceHoldController.stopIfStarted()
++            if (isAsrkbVoiceLongPressAction(key.getAction(KeyBehavior.LONG_CLICK))) {
++                com.osfans.trime.link.AsrkbSpeechClient.cancelIndependent()
++                asrkbVoiceHoldController.stopIfStarted()
++            }
              setPressedState(false)
              dismissPopupPreview()
          }
@@ -2130,7 +3011,16 @@ index 468141b..37fb12e 100644
      fun setPressedState(pressed: Boolean) {
          if (keyPressed != pressed) {
              keyPressed = pressed
-@@ -277,6 +289,7 @@ class KeyView(
+@@ -222,7 +251,7 @@ class KeyView(
+     }
+
+     private fun isAsrkbVoiceLongPressAction(action: KeyAction?): Boolean =
+-        asrkbAidlVoiceInputEnabled && action?.code == KeyEvent.KEYCODE_VOICE_ASSIST
++        (com.osfans.trime.link.VoicePrefs.independent(service) || asrkbAidlVoiceInputEnabled) && action?.code == KeyEvent.KEYCODE_VOICE_ASSIST
+
+     private fun processKeyAction(action: KeyAction, behavior: KeyBehavior) {
+         Timber.d("processKeyAction: label=${key.getLabel()}, code=${action.code}, type=$behavior")
+@@ -277,6 +306,7 @@ class KeyView(
      }
 
      private fun dismissPopupPreview() {
@@ -2261,10 +3151,15 @@ index 15ef2f5..5e1b52a 100644
          var keyboardHeight = theme.generalStyle.keyboardHeight
          if (context.isLandscapeMode()) {
 diff --git a/app/src/main/java/com/osfans/trime/ime/keyboard/KeyboardView.kt b/app/src/main/java/com/osfans/trime/ime/keyboard/KeyboardView.kt
-index 1ba3f0c..c36c4d2 100644
+index 1ba3f0c..a49a4a2 100644
 --- a/app/src/main/java/com/osfans/trime/ime/keyboard/KeyboardView.kt
 +++ b/app/src/main/java/com/osfans/trime/ime/keyboard/KeyboardView.kt
-@@ -19,7 +19,6 @@ import androidx.transition.TransitionSet
+@@ -16,10 +16,11 @@ import androidx.core.view.children
+ import androidx.transition.Slide
+ import androidx.transition.TransitionManager
+ import androidx.transition.TransitionSet
++import com.osfans.trime.core.SpellingRow
++import com.osfans.trime.data.theme.KeyActionManager
  import com.osfans.trime.data.prefs.AppPrefs
  import com.osfans.trime.data.theme.ColorManager
  import com.osfans.trime.data.theme.Theme
@@ -2272,7 +3167,7 @@ index 1ba3f0c..c36c4d2 100644
  import com.osfans.trime.ime.core.TrimeInputMethodService
  import com.osfans.trime.ime.popup.PopupDelegate
  import com.osfans.trime.ime.voice.WaveformView
-@@ -34,16 +33,23 @@ class KeyboardView(
+@@ -34,16 +35,29 @@ class KeyboardView(
      context: Context,
      private val theme: Theme,
      private val keyboard: Keyboard,
@@ -2286,6 +3181,12 @@ index 1ba3f0c..c36c4d2 100644
 +        val popup: PopupDelegate
 +        val service: TrimeInputMethodService
 +        val labelEnter: String
++        fun literal(text: String) = service.commitText(text)
++        fun toggleEnglish() {
++            service.postRimeJob {
++                if (statusCached.schemaId == "zrm_17key" && !statusCached.isAsciiMode) processKey(0xffc1, 1u)
++            }
++        }
 +    }
 +
 +    internal val popup get() = host.popup
@@ -2300,7 +3201,15 @@ index 1ba3f0c..c36c4d2 100644
      internal val keyTextSize = theme.generalStyle.keyTextSize
      internal val keyLongTextSize = theme.generalStyle.keyLongTextSize.takeIf { it > 0 } ?: keyTextSize
      internal val symbolTextSize = theme.generalStyle.symbolTextSize.takeIf { it > 0 } ?: keyTextSize
-@@ -107,6 +113,21 @@ class KeyboardView(
+@@ -64,6 +78,7 @@ class KeyboardView(
+             val keyView = createKeyView(index, key)
+             addView(keyView)
+         }
++        addEnglishButton()
+     }
+
+     private fun createKeyView(index: Int, key: Key): KeyView = KeyView(
+@@ -107,6 +122,155 @@ class KeyboardView(
          super.onDraw(canvas)
      }
 
@@ -2319,11 +3228,154 @@ index 1ba3f0c..c36c4d2 100644
 +        return true
 +    }
 +
++
++    // A non-focusable child stays in this keyboard's touch stream, including at the edges.
++    private var choice: android.widget.LinearLayout? = null
++    private var choiceAnchor: KeyView? = null
++    private var choiceIndex = -1
++    private var englishButton: android.widget.TextView? = null
++
++    internal fun setEnglish(active: Boolean) {
++        englishButton?.apply {
++            text = if (active) "英文✓" else "英文"
++            isSelected = active
++            setBackgroundColor(ColorManager.getColor(if (active) "hilited_candidate_back_color" else "strip_back_color"))
++            setTextColor(ColorManager.getColor(if (active) "hilited_candidate_text_color" else "strip_text_color"))
++        }
++    }
++
++    private fun addEnglishButton() {
++        if (keys.size < 10 || keys.none { it.hasAction(KeyBehavior.SWIPE_RIGHT) &&
++                it.getAction(KeyBehavior.SWIPE_RIGHT)?.commit == "e" }) return
++        val start = keys.first().x - keys.first().extraWidthLeft
++        val available = keys[4].x - keys[4].extraWidthLeft - start
++        if (available <= 0 || keys[4].y != keys[0].y) return
++        val width = (resources.displayMetrics.density * 52f).toInt().coerceAtMost(available / 4)
++        val scale = (available - width).toFloat() / available
++        repeat(4) {
++            getChildAt(it).apply {
++                pivotX = 0f
++                scaleX = scale
++                translationX = start + width + (translationX - start) * scale
++            }
++        }
++        englishButton = android.widget.TextView(context).apply {
++            gravity = Gravity.CENTER
++            textSize = 14f
++            setSingleLine()
++            translationX = start.toFloat()
++            translationY = keys.first().y.toFloat()
++            setOnClickListener { host.toggleEnglish() }
++            contentDescription = "英文优先，再点一次取消"
++        }
++        addView(englishButton, LayoutParams(width, keys.first().height))
++        setEnglish(false)
++    }
++
++    internal fun showChoices(anchor: KeyView, choices: String) {
++        closeChoices(false)
++        val cell = minOf(width / choices.length, (resources.displayMetrics.density * 49).toInt())
++        val w = cell * choices.length
++        val h = minOf((resources.displayMetrics.density * 46).toInt(), anchor.height)
++        val x = (anchor.x + (anchor.width - w) / 2f).coerceIn(0f, (width - w).toFloat())
++        val list = android.widget.LinearLayout(context).apply {
++            orientation = android.widget.LinearLayout.HORIZONTAL
++            elevation = 10 * resources.displayMetrics.density
++            translationX = x
++            translationY = (anchor.y - h).coerceAtLeast(0f)
++            contentDescription = "滑动选字母，向下滑出取消"
++            setBackgroundColor(ColorManager.getColor("popup_back_color"))
++            for (letter in choices) addView(android.widget.TextView(context).apply {
++                text = letter.toString()
++                textSize = 20f
++                gravity = Gravity.CENTER
++                includeFontPadding = false
++            }, cell, h)
++        }
++        choice = list
++        choiceAnchor = anchor
++        addView(list, LayoutParams(w, h))
++        highlightChoice(0)
++    }
++
++    private fun highlightChoice(index: Int) {
++        choiceIndex = index
++        choice?.let { view ->
++            repeat(view.childCount) { i ->
++                (view.getChildAt(i) as android.widget.TextView).apply {
++                    val prefix = if (index == i) "hilited_" else ""
++                    setTextColor(ColorManager.getColor(prefix + "popup_text_color"))
++                    setBackgroundColor(ColorManager.getColor(prefix + "popup_back_color"))
++                }
++            }
++        }
++    }
++
++    internal fun slideChoice(anchor: KeyView, dx: Float, dy: Float) {
++        if (choiceAnchor !== anchor) return
++        val list = choice ?: return
++        val rel = anchor.x + dx - list.translationX
++        val i = when {
++            dy > anchor.height * 1.22f || anchor.y + dy < list.y - anchor.height * .5f -> -1
++            dy > 0 && dx in 0f..anchor.width.toFloat() -> 0
++            rel < 0 || rel >= list.layoutParams.width -> -1
++            else -> (rel * list.childCount / list.layoutParams.width).toInt()
++        }
++        if (i != choiceIndex) highlightChoice(i)
++    }
++
++    internal fun closeChoices(commit: Boolean) {
++        val list = choice ?: return
++        val selected = (list.getChildAt(choiceIndex) as? android.widget.TextView)?.text?.toString()
++        removeView(list)
++        choice = null
++        choiceAnchor = null
++        choiceIndex = -1
++        if (commit && selected != null) host.literal(selected)
++    }
++
++    private var spellingStrip: SpellingStrip? = null
++
++    internal fun showReadings(row: SpellingRow?, pick: (SpellingRow, Int, Int) -> Unit) {
++        if (row == null || (row.groups.size == 1 && row.groups[0].locked < 0)) {
++            val view = spellingStrip ?: return
++            removeView(view)
++            spellingStrip = null
++            repeat(4) { getChildAt(it).visibility = VISIBLE }
++            return
++        }
++        val strip = spellingStrip ?: run {
++            // Keep the native 下音, 清空 and optional layout key at their original positions.
++            val first = keys.first()
++            val left = first.x - first.extraWidthLeft + (englishButton?.layoutParams?.width ?: 0)
++            val end = keys[4].x - keys[4].extraWidthLeft
++            val view = SpellingStrip(context, pick) {
++                keyboardActionListener.onAction(KeyActionManager.getAction(it))
++            }
++            view.translationX = left.toFloat()
++            view.translationY = first.y.toFloat()
++            repeat(4) { getChildAt(it).visibility = INVISIBLE }
++            addView(view, LayoutParams(end - left, first.height))
++            spellingStrip = view
++            view
++        }
++        strip.bind(row)
++    }
++
      fun invalidateAllKeys() {
          children.forEach { it.invalidate() }
      }
+@@ -119,6 +283,8 @@ class KeyboardView(
+         get() = keyboard.mShiftKey?.isOn == true
+
+     fun onDetach() {
++        closeChoices(false)
++        AsrkbSpeechClient.cancelIndependent()
+         if (AsrkbSpeechClient.isHolding()) {
+             hideVoiceOverlay()
+             VoiceOverlayUiBridge.clear()
 diff --git a/app/src/main/java/com/osfans/trime/ime/keyboard/KeyboardWindow.kt b/app/src/main/java/com/osfans/trime/ime/keyboard/KeyboardWindow.kt
-index 6bfe452..ee8faff 100644
+index 6bfe452..c684416 100644
 --- a/app/src/main/java/com/osfans/trime/ime/keyboard/KeyboardWindow.kt
 +++ b/app/src/main/java/com/osfans/trime/ime/keyboard/KeyboardWindow.kt
 @@ -5,6 +5,7 @@
@@ -2334,7 +3386,15 @@ index 6bfe452..ee8faff 100644
  import android.view.View
  import android.view.inputmethod.EditorInfo
  import android.widget.FrameLayout
-@@ -30,7 +31,6 @@ import kotlinx.coroutines.flow.asSharedFlow
+@@ -13,6 +14,7 @@ import com.osfans.trime.R
+ import com.osfans.trime.core.CompositionProto
+ import com.osfans.trime.core.RimeMessage
+ import com.osfans.trime.core.SchemaItem
++import com.osfans.trime.core.SpellingRow
+ import com.osfans.trime.daemon.RimeSession
+ import com.osfans.trime.data.theme.KeyActionManager
+ import com.osfans.trime.data.theme.Theme
+@@ -30,7 +32,6 @@ import kotlinx.coroutines.flow.asSharedFlow
  import kotlinx.coroutines.runBlocking
  import org.kodein.di.instance
  import splitties.views.dsl.core.add
@@ -2342,7 +3402,7 @@ index 6bfe452..ee8faff 100644
  import splitties.views.dsl.core.lParams
  import splitties.views.dsl.core.matchParent
  import timber.log.Timber
-@@ -38,14 +38,17 @@ import timber.log.Timber
+@@ -38,14 +39,17 @@ import timber.log.Timber
  class KeyboardWindow :
      BoardWindow.NoBarBoardWindow(),
      ResidentWindow,
@@ -2362,7 +3422,7 @@ index 6bfe452..ee8faff 100644
      private val cursorCapsMode: Int
          get() =
              service.currentInputEditorInfo.run {
-@@ -82,8 +85,31 @@ class KeyboardWindow :
+@@ -82,14 +86,39 @@ class KeyboardWindow :
 
      private val keyboardActionListener = commonKeyboardActionListener.listener
 
@@ -2382,6 +3442,7 @@ index 6bfe452..ee8faff 100644
 +                    val target = pendingKeyboard
 +                    pendingKeyboard = null
 +                    if (target != null && ev.actionMasked != MotionEvent.ACTION_CANCEL) switchKeyboard(target)
++                    refreshReadings()
 +                }
 +                return handled
 +            }
@@ -2395,7 +3456,14 @@ index 6bfe452..ee8faff 100644
          attachKeyboard(evalKeyboard(".default"))
          return keyboardView
      }
-@@ -111,7 +137,7 @@ class KeyboardWindow :
+
+     private fun detachCurrentView() {
+         currentKeyboardView?.also {
++            it.showReadings(null, ::pickReading)
+             it.onDetach()
+             keyboardView.removeView(it)
+         }
+@@ -111,7 +140,7 @@ class KeyboardWindow :
 
          val config = selectKeyboardConfig(target)
          val keyboard = currentKeyboard ?: Keyboard(context, theme, config)
@@ -2404,7 +3472,7 @@ index 6bfe452..ee8faff 100644
 
          if (currentKeyboard == null) {
              cachedKeyboards[target] = keyboard to view
-@@ -198,8 +224,20 @@ class KeyboardWindow :
+@@ -198,15 +227,48 @@ class KeyboardWindow :
      fun switchKeyboard(to: String) {
          val target = evalKeyboard(to)
          ContextCompat.getMainExecutor(service).execute {
@@ -2423,11 +3491,39 @@ index 6bfe452..ee8faff 100644
 +                currentKeyboardId = target
 +                lastKeyboardId = target
 +                if (current.first.isLock) lastLockKeyboardId = target
++                refreshReadings()
 +                return@execute
              }
              detachCurrentView()
              attachKeyboard(target)
-@@ -223,6 +261,18 @@ class KeyboardWindow :
++            refreshReadings()
+         }
+         Timber.d("Switched to keyboard: $target")
+     }
+
++    private var english = false
++
++    private fun pickReading(row: SpellingRow, index: Int, slot: Int) {
++        service.postRimeJob { chooseReading(row, index, slot) }
++    }
++
++    private fun refreshReadings() {
++        if (touchingKeys) return
++        val id = currentKeyboardId
++        val live = id.length == 4 && id[0] in "swp" && id[1] == '_'
++        val row = if (live && rime.run { statusCached.schemaId == "zrm_17key" && !statusCached.isAsciiMode }) {
++            rime.run { spellingCached }
++        } else null
++        currentKeyboardView?.showReadings(row, ::pickReading)
++        currentKeyboardView?.setEnglish(english)
++    }
++
++    override fun onCompositionUpdate(data: CompositionProto) = refreshReadings()
++
+     fun showAsrkbVoiceOverlay() {
+         currentKeyboardView?.showVoiceOverlay()
+     }
+@@ -223,6 +285,18 @@ class KeyboardWindow :
          currentKeyboardView?.updateVoiceOverlayAmplitude(amplitude)
      }
 
@@ -2446,11 +3542,204 @@ index 6bfe452..ee8faff 100644
      override fun onStartInput(info: EditorInfo) {
          val targetKeyboard =
              when (info.imeOptions and EditorInfo.IME_FLAG_FORCE_ASCII) {
+@@ -300,11 +374,16 @@ class KeyboardWindow :
+     }
+
+     override fun onRimeSchemaUpdated(schema: SchemaItem) {
++        english = false
+         switchKeyboard(".default")
+     }
+
+     override fun onRimeOptionUpdated(value: RimeMessage.OptionMessage.Data) {
+         val option = value.option
++        if (option == "_zrm_english") {
++            english = value.value
++            currentKeyboardView?.setEnglish(english)
++        }
+         when {
+             option.startsWith("_keyboard_") -> {
+                 val target = option.removePrefix("_keyboard_")
+@@ -325,9 +404,11 @@ class KeyboardWindow :
+     }
+
+     override fun onAttached() {
++        refreshReadings()
+     }
+
+     override fun onDetached() {
++        currentKeyboardView?.showReadings(null, ::pickReading)
+         currentKeyboardView?.onDetach()
+     }
+ }
+diff --git a/app/src/main/java/com/osfans/trime/ime/keyboard/SpellingStrip.kt b/app/src/main/java/com/osfans/trime/ime/keyboard/SpellingStrip.kt
+new file mode 100644
+index 0000000..4992c19
+--- /dev/null
++++ b/app/src/main/java/com/osfans/trime/ime/keyboard/SpellingStrip.kt
+@@ -0,0 +1,117 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++package com.osfans.trime.ime.keyboard
++
++import android.content.Context
++import android.graphics.Typeface
++import android.graphics.drawable.GradientDrawable
++import android.view.Gravity
++import android.view.View
++import android.view.ViewGroup.LayoutParams.MATCH_PARENT
++import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
++import android.widget.HorizontalScrollView
++import android.widget.LinearLayout
++import android.widget.TextView
++import androidx.core.graphics.ColorUtils
++import androidx.core.view.doOnLayout
++import com.osfans.trime.core.SpellingRow
++import com.osfans.trime.data.theme.ColorManager
++import kotlin.math.roundToInt
++
++/** A drag belongs to this scroller. No navigation keys are sent during a drag or fling. */
++internal class SpellingStrip(
++    context: Context,
++    private val pick: (SpellingRow, Int, Int) -> Unit,
++    private val action: (String) -> Unit,
++) : HorizontalScrollView(context) {
++    private fun dp(n: Int) = (n * resources.displayMetrics.density).roundToInt()
++    private val normal = ColorManager.getColor("strip_back_color")
++    private val labelColor = ColorManager.getColor("strip_text_color")
++    private val accent = ColorManager.getColor("hilited_candidate_text_color")
++    private val selected = ColorManager.getColor("hilited_candidate_back_color")
++    private val pressed = ColorManager.getColor("hilited_strip_back_color")
++    private val content = LinearLayout(context)
++    private val groups = LinearLayout(context)
++    private var current: SpellingRow? = null
++
++    init {
++        layoutDirection = View.LAYOUT_DIRECTION_LTR
++        isHorizontalScrollBarEnabled = false
++        overScrollMode = OVER_SCROLL_NEVER
++        isFocusable = false
++        setBackgroundColor(normal)
++        addView(content, LayoutParams(WRAP_CONTENT, MATCH_PARENT))
++        content.addView(groups, WRAP_CONTENT, MATCH_PARENT)
++        for ((title, key) in listOf("选字" to "Pick_character", "分词" to "Split_syllable", "删音" to "BackToPreviousSyllable")) {
++            content.addView(cell(title, false).apply { setOnClickListener { action(key) } }, WRAP_CONTENT, MATCH_PARENT)
++        }
++    }
++
++    private fun cell(label: String, locked: Boolean) = TextView(context).apply {
++        gravity = Gravity.CENTER
++        setSingleLine()
++        includeFontPadding = false
++        text = label
++        textSize = 15f
++        minWidth = dp(43)
++        setPadding(dp(8), 0, dp(8), 0)
++        setTextColor(if (locked) accent else labelColor)
++        if (locked) setTypeface(typeface, Typeface.BOLD)
++        background = android.graphics.drawable.StateListDrawable().apply {
++            fun tile(color: Int) = GradientDrawable().apply {
++                cornerRadius = dp(4).toFloat()
++                setColor(color)
++            }
++            addState(intArrayOf(android.R.attr.state_pressed), tile(pressed))
++            addState(intArrayOf(), tile(if (locked) selected else normal))
++        }
++    }
++
++    private fun makeGroup(group: SpellingRow.Group, active: Boolean) = LinearLayout(context).apply {
++        val number = group.number
++        setBackgroundColor(if (active) pressed else ColorUtils.blendARGB(normal, labelColor, .22f))
++        setPadding(0, 0, dp(2), 0)
++        addView(TextView(context).apply {
++            text = number.toString()
++            textSize = 11f
++            setTextColor(if (active) accent else labelColor)
++            setBackgroundColor(if (active) selected else pressed)
++            minWidth = dp(17)
++            gravity = Gravity.CENTER
++            includeFontPadding = false
++        }, WRAP_CONTENT, MATCH_PARENT)
++        group.readings.forEachIndexed { slot, reading ->
++            val locked = slot == group.locked
++            addView(cell(reading, locked).apply {
++                contentDescription = "第" + number + "音 " + reading + if (locked) " 已选" else ""
++                setOnClickListener { current?.let { pick(it, group.index, slot) } }
++                setOnLongClickListener { action("Pick_character"); true }
++            }, WRAP_CONTENT, MATCH_PARENT)
++        }
++    }
++
++    fun bind(row: SpellingRow) {
++        val old = current
++        if (old === row) return
++        current = row
++        val size = row.groups.size
++        if (groups.childCount > size) groups.removeViews(size, groups.childCount - size)
++        row.groups.forEachIndexed { i, group ->
++            val active = row.target == group.index
++            if (old?.groups?.getOrNull(i) == group && (old.target == group.index) == active) return@forEachIndexed
++            if (i < groups.childCount) groups.removeViewAt(i)
++            groups.addView(makeGroup(group, active), i, LinearLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT))
++        }
++        // Typing another letter must not pull a hand-scrolled strip back to the start.
++        if (old == null || old.start != row.start || old.target != row.target) {
++            val index = row.groups.indexOfFirst { it.index == row.target }
++            val item = groups.getChildAt(index)
++            doOnLayout {
++                if (current !== row) return@doOnLayout
++                when {
++                    old == null || old.start != row.start -> scrollTo(item.left, 0)
++                    item.left < scrollX || item.right > scrollX + width -> scrollTo(item.left, 0)
++                }
++            }
++        }
++    }
++}
+diff --git a/app/src/main/java/com/osfans/trime/link/AsrkbClipboardSyncBridge.kt b/app/src/main/java/com/osfans/trime/link/AsrkbClipboardSyncBridge.kt
+index 2858a30..2ba7871 100644
+--- a/app/src/main/java/com/osfans/trime/link/AsrkbClipboardSyncBridge.kt
++++ b/app/src/main/java/com/osfans/trime/link/AsrkbClipboardSyncBridge.kt
+@@ -48,7 +48,7 @@ internal class AsrkbClipboardSyncBridge(context: Context) {
+
+     private val preferenceListener =
+         SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+-            if (key == ASRKB_CLIPBOARD_SYNC_ENABLED_KEY) onEnabledChanged()
++            if (key == ASRKB_CLIPBOARD_SYNC_ENABLED_KEY || key == VoicePrefs.KEY) onEnabledChanged()
+         }
+
+     private val clipboardListener = ClipboardManager.OnPrimaryClipChangedListener {
+@@ -472,7 +472,7 @@ internal class AsrkbClipboardSyncBridge(context: Context) {
+     }
+
+     private fun isEnabled(): Boolean =
+-        preferences.getBoolean(ASRKB_CLIPBOARD_SYNC_ENABLED_KEY, false)
++        !VoicePrefs.independent(appContext) && preferences.getBoolean(ASRKB_CLIPBOARD_SYNC_ENABLED_KEY, false)
+
+     @Synchronized
+     private fun isHostAuthorized(host: Host): Boolean = isClipboardHostRequestAuthorized(
 diff --git a/app/src/main/java/com/osfans/trime/link/AsrkbSpeechClient.kt b/app/src/main/java/com/osfans/trime/link/AsrkbSpeechClient.kt
-index ae0641b..127e55a 100644
+index ae0641b..841c398 100644
 --- a/app/src/main/java/com/osfans/trime/link/AsrkbSpeechClient.kt
 +++ b/app/src/main/java/com/osfans/trime/link/AsrkbSpeechClient.kt
-@@ -59,6 +59,14 @@ object AsrkbSpeechClient {
+@@ -10,9 +10,6 @@ import android.content.Context
+ import android.content.Intent
+ import android.content.ServiceConnection
+ import android.content.pm.PackageManager
+-import android.media.AudioFormat
+-import android.media.AudioRecord
+-import android.media.MediaRecorder
+ import android.os.Binder
+ import android.os.IBinder
+ import android.os.Parcel
+@@ -53,12 +50,22 @@ object AsrkbSpeechClient {
+                 .onFailure { Timber.w(it, "onHoldingChanged failed") }
+         }
+     private var ctxRef: TrimeInputMethodService? = null
+-    private var audioJob: Job? = null
+-    private var audioRecord: AudioRecord? = null
++    private var capture: PcmCapture? = null
++    private var independent: VoiceSession? = null
++    private var voiceSelection: Pair<Int, Int>? = null
+     private val recordingAudioFocusOwner = AsrkbRecordingAudioFocusSessionOwner()
      private var hasPcmFrame: Boolean = false
      private val editorGeneration = AsrkbEditorGenerationTracker()
      private var sessionEditorGeneration: Long = 0L
@@ -2459,13 +3748,109 @@ index ae0641b..127e55a 100644
 +    internal fun hasVoiceComposition() = voiceDraft?.composing == true
 +
 +    internal fun cancelDraft() {
++        if (independent != null) { cancelIndependent(); return }
 +        voiceDraft?.cancel()
 +        voiceDraft = null
 +    }
      private var editorInputType: Int = 0
      private var editorImeOptions: Int = 0
      private var targetInputConnection: InputConnection? = null
-@@ -88,6 +96,10 @@ object AsrkbSpeechClient {
+@@ -70,7 +77,94 @@ object AsrkbSpeechClient {
+     private var negotiationJob: Job? = null
+     private val negotiationGate = AsrkbNegotiationGate()
+
++    fun cancelIndependent() {
++        val turn = independent ?: return
++        independent = null
++        turn.cancel()
++        unbind()
++    }
++
++    fun selectionChanged(start: Int, end: Int, composingStart: Int, composingEnd: Int) {
++        if (independent == null) {
++            voiceSelection = start to end
++            return
++        }
++        if (hasVoiceComposition()) {
++            if (start != end || composingStart < 0 || end != composingEnd) cancelIndependent()
++        } else {
++            val current = start to end
++            if (voiceSelection != null && current != voiceSelection) cancelIndependent()
++            voiceSelection = current
++        }
++    }
++
++    internal fun prepareVoice(service: TrimeInputMethodService, info: EditorInfo) {
++        if (independent != null || !AsrkbEditorPrivacy.isEligible(info.inputType, info.imeOptions)) return
++        if (VoicePrefs.mode(service) == VoiceMode.HOME && VoicePrefs.warm(service) &&
++            VoicePrefs.checked(service)) QwenRealtime.preconnect()
++    }
++
++    private fun beginIndependent(service: TrimeInputMethodService) {
++        val connection = service.currentInputConnection
++        val info = service.currentInputEditorInfo
++        if (connection == null || info == null || !AsrkbEditorPrivacy.isEligible(info.inputType, info.imeOptions) ||
++            service.hasInlineComposition()) {
++            toast(service, "敏感输入框或拼音未确认时不能使用语音")
++            VoiceOverlayUiBridge.onDone?.invoke()
++            return
++        }
++        ctxRef = service
++        holding = true
++        sessionEditorGeneration = editorGeneration.currentGeneration
++        val draft = VoiceInputDraft(connection, true)
++        voiceDraft = draft
++        lateinit var turn: VoiceSession
++        turn = VoiceSession.production(service, VoicePrefs.mode(service), object : VoiceEvents {
++            private fun valid() = independent === turn && editorGeneration.currentGeneration == sessionEditorGeneration &&
++                service.currentInputConnection === connection && !service.hasInlineComposition()
++
++            override fun preview(text: String) {
++                if (valid()) draft.update(connection, text) else if (independent === turn) cancelIndependent()
++            }
++            override fun notice(message: String) {
++                if (valid()) toast(service, message)
++            }
++            override fun limit() {
++                if (independent === turn) {
++                    holding = false
++                    stopAudioStreaming()
++                    VoiceOverlayUiBridge.onDone?.invoke()
++                    toast(service, "已达 45 秒上限，正在定稿")
++                }
++            }
++            override fun done(result: VoiceResult) {
++                if (independent !== turn) return
++                val allowed = valid()
++                independent = null
++                VoicePrefs.record(service, result)
++                if (allowed && result.error == null) draft.finish(connection, result.text, service::commitText)
++                else {
++                    draft.cancel()
++                    if (allowed && result.error != null) toast(service, result.error)
++                }
++                unbind()
++            }
++        })
++        independent = turn
++        startAudioStreaming(service)
++    }
++
+     fun startHoldSession(service: TrimeInputMethodService) {
++        if (independent != null) {
++            independent?.cancel()
++            independent = null
++            unbind(clearUi = false)
++        }
++        if (VoicePrefs.independent(service)) {
++            if (bound || ctxRef != null) unbind(clearUi = false)
++            beginIndependent(service)
++            return
++        }
+         if (bound && remote != null && sessionId > 0) {
+             if (!holding) {
+                 Timber.w("Reset stale session before starting new hold (state=$currentState)")
+@@ -88,10 +182,15 @@ object AsrkbSpeechClient {
          hasPcmFrame = false
          sessionEditorGeneration = editorGeneration.currentGeneration
          prepareInputTarget(service)
@@ -2476,7 +3861,12 @@ index ae0641b..127e55a 100644
 
          val conn =
              object : ServiceConnection {
-@@ -123,10 +135,13 @@ object AsrkbSpeechClient {
+                 override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
++                    if (connection !== this || independent != null) return
+                     val ctx = ctxRef ?: return
+                     if (!holding) {
+                         Timber.w("Service connected but session is no longer holding; ignore")
+@@ -123,10 +222,13 @@ object AsrkbSpeechClient {
                                              }
                                              CB_onPartial -> {
                                                  data.enforceInterface(DESCRIPTOR_CB)
@@ -2492,7 +3882,7 @@ index ae0641b..127e55a 100644
                                                  }
                                                  reply?.writeNoException()
                                                  true
-@@ -134,10 +149,19 @@ object AsrkbSpeechClient {
+@@ -134,10 +236,19 @@ object AsrkbSpeechClient {
                                              CB_onFinal -> {
                                                  data.enforceInterface(DESCRIPTOR_CB)
                                                  val callbackSessionId = data.readInt()
@@ -2514,7 +3904,7 @@ index ae0641b..127e55a 100644
                                                  }
                                                  reply?.writeNoException()
                                                  true
-@@ -147,8 +171,12 @@ object AsrkbSpeechClient {
+@@ -147,8 +258,12 @@ object AsrkbSpeechClient {
                                                  data.readInt()
                                                  val codeVal = data.readInt()
                                                  val msg = data.readString()
@@ -2529,15 +3919,49 @@ index ae0641b..127e55a 100644
                                                  reply?.writeNoException()
                                                  true
                                              }
-@@ -292,6 +320,7 @@ object AsrkbSpeechClient {
+@@ -244,7 +359,7 @@ object AsrkbSpeechClient {
+                 }
+
+                 override fun onServiceDisconnected(name: ComponentName?) {
+-                    unbind()
++                    if (connection === this && independent == null) unbind()
+                 }
+             }
+
+@@ -272,6 +387,10 @@ object AsrkbSpeechClient {
+     fun stopHoldSession() {
+         if (!holding) return
+         holding = false
++        if (independent != null) {
++            capture?.stop()
++            return
++        }
+
+         when (currentState) {
+             STATE_RECORDING, STATE_PROCESSING -> if (hasPcmFrame) finishPcmSession() else cancelAndUnbind()
+@@ -292,6 +411,9 @@ object AsrkbSpeechClient {
      }
 
      private fun unbind(clearUi: Boolean = true) {
++        independent?.cancel()
++        independent = null
 +        cancelDraft()
          if (clearUi) {
              runCatching { VoiceOverlayUiBridge.onDone?.invoke() }
              VoiceOverlayUiBridge.clear()
-@@ -537,6 +566,7 @@ object AsrkbSpeechClient {
+@@ -518,9 +640,11 @@ object AsrkbSpeechClient {
+         info: EditorInfo,
+         restarting: Boolean
+     ) {
++        voiceSelection = if (info.initialSelStart >= 0) info.initialSelStart to info.initialSelEnd else null
+         val previous = editorGeneration.currentGeneration
+         val current = editorGeneration.onStartInput(info.asAsrkbEditorIdentity(), restarting)
+         if (current == previous) return
++        cancelIndependent()
+         if (bound) {
+             val report = takeCorrectionReport("next_session")
+             if (report != null && dispatchEditReport(report)) return
+@@ -537,6 +661,7 @@ object AsrkbSpeechClient {
      }
 
      internal fun onFinishInput() {
@@ -2545,12 +3969,187 @@ index ae0641b..127e55a 100644
          val report = takeCorrectionReport("finish_input")
          val dispatched = report?.let(::dispatchEditReport) == true
          cancelNegotiation()
+@@ -548,6 +673,7 @@ object AsrkbSpeechClient {
+     }
+
+     internal fun onEditorAction() {
++        cancelIndependent()
+         val report = takeCorrectionReport("editor_action") ?: return
+         if (!dispatchEditReport(report)) unbind(clearUi = false)
+     }
+@@ -677,136 +803,47 @@ object AsrkbSpeechClient {
+
+         acquireRecordingAudioFocusIfEnabled(service)
+
+-        audioJob =
+-            service.lifecycleScope.launch(Dispatchers.IO) {
+-                val sr = 16000
+-                val ch = AudioFormat.CHANNEL_IN_MONO
+-                val fmt = AudioFormat.ENCODING_PCM_16BIT
+-                val minBuf = AudioRecord.getMinBufferSize(sr, ch, fmt)
+-                val bytesPerSample = 2
+-                val chunkBytes = (sr * 200 / 1000) * bytesPerSample
+-                val bufSize = max(minBuf, chunkBytes * 2)
+-
+-                fun createAudioRecord(source: Int): AudioRecord? {
+-                    val rec =
+-                        try {
+-                            AudioRecord(
+-                                source,
+-                                sr,
+-                                ch,
+-                                fmt,
+-                                bufSize,
+-                            )
+-                        } catch (t: Throwable) {
+-                            Timber.w(t, "AudioRecord construct failed (source=$source)")
+-                            null
++        val turn = independent
++        var amplitudeAt = SystemClock.elapsedRealtime()
++        lateinit var source: PcmCapture
++        source = PcmCapture(
++            frame = { bytes ->
++                if (turn == null) {
++                    writePcmFrame(bytes, bytes.size, 16000, 1)
++                } else {
++                    turn.audio(bytes)
++                    val now = SystemClock.elapsedRealtime()
++                    if (now - amplitudeAt >= 50) {
++                        amplitudeAt = now
++                        var peak = 0
++                        for (i in 1 until bytes.size step 2) peak = max(peak, kotlin.math.abs(bytes[i].toInt()))
++                        service.lifecycleScope.launch {
++                            if (capture === source) VoiceOverlayUiBridge.onAmplitude?.invoke(peak / 128f)
+                         }
+-                    if (rec == null) return null
+-                    if (rec.state != AudioRecord.STATE_INITIALIZED) {
+-                        Timber.w("AudioRecord not initialized (source=$source, state=${rec.state})")
+-                        runCatching { rec.release() }
+-                        return null
+                     }
+-                    return rec
+                 }
+-
+-                fun toastAndUnbind() {
+-                    service.lifecycleScope.launch {
++            },
++            started = { if (capture === source) VoiceOverlayUiBridge.onRecordingStarted?.invoke() },
++            finished = { ok ->
++                if (capture === source) {
++                    capture = null
++                    recordingAudioFocusOwner.release()
++                    if (turn != null && ok) turn.stop()
++                    else {
+                         toast(service, service.getString(R.string.asrkb_err_audio_record_failed))
+                         unbind()
+                     }
+                 }
+-
+-                var usedSource = MediaRecorder.AudioSource.VOICE_RECOGNITION
+-                var rec = createAudioRecord(usedSource) ?: run {
+-                    usedSource = MediaRecorder.AudioSource.MIC
+-                    createAudioRecord(usedSource)
+-                }
+-                if (rec == null) {
+-                    toastAndUnbind()
+-                    return@launch
+-                }
+-
+-                audioRecord = rec
+-                try {
+-                    rec.startRecording()
+-                } catch (t: Throwable) {
+-                    if (usedSource == MediaRecorder.AudioSource.MIC) {
+-                        Timber.e(t, "AudioRecord MIC failed")
+-                        toastAndUnbind()
+-                        return@launch
+-                    }
+-
+-                    Timber.w(t, "AudioRecord start failed, fallback MIC")
+-                    runCatching { rec.release() }.onFailure { e ->
+-                        Timber.w(e, "AudioRecord release failed")
+-                    }
+-
+-                    usedSource = MediaRecorder.AudioSource.MIC
+-                    val micRec = createAudioRecord(usedSource)
+-                    if (micRec == null) {
+-                        toastAndUnbind()
+-                        return@launch
+-                    }
+-                    audioRecord = micRec
+-                    rec = micRec
+-                    try {
+-                        rec.startRecording()
+-                    } catch (e: Throwable) {
+-                        Timber.e(e, "AudioRecord MIC failed")
+-                        toastAndUnbind()
+-                        return@launch
+-                    }
+-                }
+-
+-                val chunk = ByteArray(chunkBytes)
+-                var notifiedRecordingStarted = false
+-                while (true) {
+-                    if (sessionId <= 0 || remote == null) break
+-                    val n =
+-                        try {
+-                            audioRecord?.read(chunk, 0, chunk.size) ?: -1
+-                        } catch (_: Throwable) {
+-                            -1
+-                        }
+-                    if (n < 0) break
+-                    if (n == 0) {
+-                        delay(10)
+-                        continue
+-                    }
+-                    if (!notifiedRecordingStarted) {
+-                        notifiedRecordingStarted = true
+-                        runCatching { VoiceOverlayUiBridge.onRecordingStarted?.invoke() }
+-                    }
+-                    writePcmFrame(chunk, n, sr, 1)
+-                }
+             }
++        )
++        capture = source
++        turn?.start()
++        source.start(service.lifecycleScope)
+     }
+
+     private fun stopAudioStreaming() {
+-        try {
+-            audioJob?.cancel()
+-        } catch (t: Throwable) {
+-            Timber.w(t, "audioJob.cancel failed")
+-        } finally {
+-            audioJob = null
+-        }
+-
+-        val rec = audioRecord
+-        if (rec != null) {
+-            try {
+-                rec.stop()
+-            } catch (t: Throwable) {
+-                Timber.w(t, "AudioRecord stop failed")
+-            }
+-            try {
+-                rec.release()
+-            } catch (t: Throwable) {
+-                Timber.w(t, "AudioRecord release failed")
+-            }
+-            audioRecord = null
+-        }
+-
++        capture?.cancel()
++        capture = null
+         recordingAudioFocusOwner.release()
+     }
+
 diff --git a/app/src/main/java/com/osfans/trime/link/SpeechBenchmarkActivity.kt b/app/src/main/java/com/osfans/trime/link/SpeechBenchmarkActivity.kt
 new file mode 100644
-index 0000000..8ab1466
+index 0000000..60d1f0d
 --- /dev/null
 +++ b/app/src/main/java/com/osfans/trime/link/SpeechBenchmarkActivity.kt
-@@ -0,0 +1,225 @@
+@@ -0,0 +1,227 @@
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +package com.osfans.trime.link
 +
@@ -2600,6 +4199,7 @@ index 0000000..8ab1466
 +
 +    override fun onCreate(state: Bundle?) {
 +        super.onCreate(state)
++        if (VoicePrefs.mode(this) != VoiceMode.COMPAT) { finish(); return }
 +        val margin = (20 * resources.displayMetrics.density).toInt()
 +        val body = LinearLayout(this).apply {
 +            orientation = LinearLayout.VERTICAL
@@ -2640,6 +4240,7 @@ index 0000000..8ab1466
 +    }
 +
 +    private suspend fun measure() {
++        if (VoicePrefs.mode(this) != VoiceMode.COMPAT) return
 +        val ready = CompletableDeferred<IBinder>()
 +        val connection = object : ServiceConnection {
 +            override fun onServiceConnected(name: ComponentName?, service: IBinder) {
@@ -2778,10 +4379,10 @@ index 0000000..8ab1466
 +}
 diff --git a/app/src/main/java/com/osfans/trime/link/VoiceInputDraft.kt b/app/src/main/java/com/osfans/trime/link/VoiceInputDraft.kt
 new file mode 100644
-index 0000000..3eddb7d
+index 0000000..20ffd10
 --- /dev/null
 +++ b/app/src/main/java/com/osfans/trime/link/VoiceInputDraft.kt
-@@ -0,0 +1,41 @@
+@@ -0,0 +1,46 @@
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +package com.osfans.trime.link
 +
@@ -2791,13 +4392,18 @@ index 0000000..3eddb7d
 +class VoiceInputDraft(private val owner: InputConnection, private val previewAllowed: Boolean) {
 +    private var last: String? = null
 +    private var closed = false
++    private var deferToFinal = !previewAllowed
 +    val composing get() = last != null
 +
 +    fun update(editor: InputConnection?, text: String) {
-+        if (closed || !previewAllowed || owner !== editor || text.isBlank() || last == text) return
++        if (closed || deferToFinal || owner !== editor || text.isBlank() || last == text) return
 +        // Defer replacement of an existing selection to final commit, so cancelling preserves it.
-+        if (!composing && !owner.getSelectedText(0).isNullOrEmpty()) return
++        if (!composing && !owner.getSelectedText(0).isNullOrEmpty()) {
++            deferToFinal = true
++            return
++        }
 +        if (owner.setComposingText(text, 1)) last = text
++        else deferToFinal = true
 +    }
 +
 +    fun finish(editor: InputConnection?, text: String, commit: (String) -> Unit): Boolean {
@@ -2824,7 +4430,7 @@ index 0000000..3eddb7d
 +    }
 +}
 diff --git a/app/src/main/java/com/osfans/trime/ui/main/settings/GeneralSettingsFragment.kt b/app/src/main/java/com/osfans/trime/ui/main/settings/GeneralSettingsFragment.kt
-index 986617c..1dd89d6 100644
+index 986617c..0dc537b 100644
 --- a/app/src/main/java/com/osfans/trime/ui/main/settings/GeneralSettingsFragment.kt
 +++ b/app/src/main/java/com/osfans/trime/ui/main/settings/GeneralSettingsFragment.kt
 @@ -8,4 +8,17 @@ package com.osfans.trime.ui.main.settings
@@ -2835,24 +4441,26 @@ index 986617c..1dd89d6 100644
 +class GeneralSettingsFragment : PreferenceDelegateFragment(AppPrefs.defaultInstance().general) {
 +    override fun onPreferenceUiCreated(screen: androidx.preference.PreferenceScreen) {
 +        screen.addPreference(androidx.preference.Preference(screen.context).apply {
-+            title = "语音测速"
-+            summary = "用固定的中英混合语音测试「说点啥」当前引擎"
++            title = "语音输入与测速"
++            summary = "家庭 Qwen、本地 X-ASR、密钥和模型"
 +            isIconSpaceReserved = false
 +            order = -1
 +            setOnPreferenceClickListener {
-+                startActivity(android.content.Intent(screen.context, com.osfans.trime.link.SpeechBenchmarkActivity::class.java))
++                startActivity(android.content.Intent(screen.context, com.osfans.trime.link.VoiceSettingsActivity::class.java))
 +                true
 +            }
 +        })
 +    }
 +}
 diff --git a/app/src/main/java/com/osfans/trime/ui/main/settings/ProfileSettingsFragment.kt b/app/src/main/java/com/osfans/trime/ui/main/settings/ProfileSettingsFragment.kt
-index 2be5477..d2f5cc8 100644
+index 2be5477..1e655ce 100644
 --- a/app/src/main/java/com/osfans/trime/ui/main/settings/ProfileSettingsFragment.kt
 +++ b/app/src/main/java/com/osfans/trime/ui/main/settings/ProfileSettingsFragment.kt
-@@ -6,6 +6,11 @@
+@@ -5,7 +5,13 @@
+
  package com.osfans.trime.ui.main.settings
 
++import com.osfans.trime.smart.Associations
  import android.net.Uri
 +import android.content.SharedPreferences
 +import com.osfans.trime.worker.CloudSync
@@ -2862,7 +4470,7 @@ index 2be5477..d2f5cc8 100644
  import android.os.Bundle
  import android.provider.DocumentsContract
  import android.view.ViewGroup
-@@ -32,6 +37,7 @@ import com.osfans.trime.util.getFileFromUri
+@@ -32,6 +38,7 @@ import com.osfans.trime.util.getFileFromUri
  import com.osfans.trime.util.getUriForFile
  import com.osfans.trime.util.toast
  import kotlinx.coroutines.Dispatchers
@@ -2870,7 +4478,7 @@ index 2be5477..d2f5cc8 100644
  import kotlinx.coroutines.withContext
  import splitties.dimensions.dp
  import splitties.resources.drawable
-@@ -54,6 +60,98 @@ import splitties.views.topPadding
+@@ -54,6 +61,102 @@ import splitties.views.topPadding
  import java.io.File
 
  class ProfileSettingsFragment : PaddingPreferenceFragment() {
@@ -2956,6 +4564,10 @@ index 2be5477..d2f5cc8 100644
 +            isEnabled = profile != null || enabled
 +            isChecked = enabled
 +        }
++        findPreference<SwitchPreferenceCompat>("sync-next")?.apply {
++            isEnabled = enabled && profile != null
++            isChecked = settings.getBoolean(Associations.SYNC, false)
++        }
 +        findPreference<Preference>("cloud-forget")?.isVisible = !enabled && settings.contains("profile")
 +        findPreference<Preference>("cloud-sync-now")?.apply {
 +            isVisible = settings.getBoolean("enabled", false)
@@ -2969,7 +4581,7 @@ index 2be5477..d2f5cc8 100644
      private val viewModel: MainViewModel by activityViewModels()
      private val prefs = AppPrefs.Companion.defaultInstance().profile
      private val backgroundSyncEnable = prefs.periodicBackgroundSync
-@@ -104,6 +202,39 @@ class ProfileSettingsFragment : PaddingPreferenceFragment() {
+@@ -104,6 +207,64 @@ class ProfileSettingsFragment : PaddingPreferenceFragment() {
      ) {
          val ctx = requireContext()
          preferenceScreen = preferenceManager.createPreferenceScreen(ctx).apply {
@@ -2991,6 +4603,31 @@ index 2be5477..d2f5cc8 100644
 +                    true
 +                }
 +            })
++            addPreference(SwitchPreferenceCompat(ctx).apply {
++                key = "learn-next"
++                title = "17 键个人联想"
++                summary = "在本机学习连续上屏的中文搭配，长按联想可置顶、删除或屏蔽。"
++                isIconSpaceReserved = false
++                isPersistent = false
++                isChecked = Associations.instance.enabled
++                setOnPreferenceChangeListener { _, value ->
++                    Associations.instance.enabled = value as Boolean
++                    true
++                }
++            })
++            addPreference(SwitchPreferenceCompat(ctx).apply {
++                key = "sync-next"
++                title = "同步个人联想"
++                summary = "可选。授权服务器可读取搭配、累计次数、日期和置顶或屏蔽状态。只同步本机反复使用或手动管理的搭配。"
++                isIconSpaceReserved = false
++                isPersistent = false
++                isChecked = CloudSync.prefs(ctx).getBoolean(Associations.SYNC, false)
++                setOnPreferenceChangeListener { _, value ->
++                    CloudSync.prefs(ctx).edit().putBoolean(Associations.SYNC, value as Boolean).apply()
++                    if (!value) Associations.instance.disconnect()
++                    true
++                }
++            })
 +            addPreference(Preference(ctx).apply {
 +                key = "cloud-sync-now"
 +                title = "立即同步云词库"
@@ -3009,7 +4646,7 @@ index 2be5477..d2f5cc8 100644
              addCategory(R.string.storage) {
                  isIconSpaceReserved = false
                  addPreference(
-@@ -251,9 +382,16 @@ class ProfileSettingsFragment : PaddingPreferenceFragment() {
+@@ -251,9 +412,16 @@ class ProfileSettingsFragment : PaddingPreferenceFragment() {
      }
 
      override fun onDestroy() {
@@ -3082,6 +4719,19 @@ index decf959..472b7f0 100644
          Enable -> InputMethodUtils.checkIsTrimeEnabled()
          Select -> InputMethodUtils.checkIsTrimeSelected()
      }
+diff --git a/app/src/main/java/com/osfans/trime/util/Const.kt b/app/src/main/java/com/osfans/trime/util/Const.kt
+index 4ecdf19..01706f1 100644
+--- a/app/src/main/java/com/osfans/trime/util/Const.kt
++++ b/app/src/main/java/com/osfans/trime/util/Const.kt
+@@ -8,7 +8,7 @@ package com.osfans.trime.util
+ import com.osfans.trime.BuildConfig
+
+ object Const {
+-    const val VERSION_NAME = "${BuildConfig.BUILD_VERSION_NAME}-${BuildConfig.BUILD_TYPE}"
++    const val VERSION_NAME = BuildConfig.BUILD_VERSION_NAME
+     const val LICENSE_SPDX_ID = "GPL-3.0-or-later"
+     const val LICENSE_URL = "https://www.gnu.org/licenses/gpl-3.0.html"
+     const val PRIVACY_POLICY_URL = "https://github.com/osfans/trime/blob/develop/PRIVACY.md"
 diff --git a/app/src/main/java/com/osfans/trime/util/Permissions.kt b/app/src/main/java/com/osfans/trime/util/Permissions.kt
 index 9101cd3..7e69fe9 100644
 --- a/app/src/main/java/com/osfans/trime/util/Permissions.kt
@@ -3137,13 +4787,14 @@ index 9101cd3..7e69fe9 100644
 +    DataManager.userDataDir.run { isDirectory && canWrite() }
 diff --git a/app/src/main/java/com/osfans/trime/worker/CloudSync.kt b/app/src/main/java/com/osfans/trime/worker/CloudSync.kt
 new file mode 100644
-index 0000000..382b5d3
+index 0000000..0f939dc
 --- /dev/null
 +++ b/app/src/main/java/com/osfans/trime/worker/CloudSync.kt
-@@ -0,0 +1,306 @@
+@@ -0,0 +1,321 @@
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +package com.osfans.trime.worker
 +
++import com.osfans.trime.smart.Associations
 +import android.content.Context
 +import android.util.AtomicFile
 +import androidx.work.*
@@ -3211,6 +4862,7 @@ index 0000000..382b5d3
 +        fun configure(context: Context, profile: HubProfile?) {
 +            check(!gate.isLocked && !prefs(context).getBoolean("enabled", false))
 +            prefs(context).edit().clear().putString("profile", profile?.encoded).apply()
++            Associations.instance.disconnect()
 +        }
 +
 +        fun setEnabled(context: Context, value: Boolean) {
@@ -3224,6 +4876,8 @@ index 0000000..382b5d3
 +                        .setInitialDelay(30, TimeUnit.MINUTES).setConstraints(network).build())
 +                now(context)
 +            } else {
++                prefs(context).edit().remove(Associations.SYNC).apply()
++                Associations.instance.disconnect()
 +                wm.cancelUniqueWork(PERIODIC)
 +                wm.cancelUniqueWork(NOW)
 +            }
@@ -3240,7 +4894,7 @@ index 0000000..382b5d3
 +
 +    private class SyncIssue(message: String) : IOException(message)
 +
-+    private class Client(val context: Context) {
++    internal class Client(val context: Context) {
 +        private val prefs = prefs(context)
 +        private val root = DataManager.userDataDir
 +        private val idPattern = Regex("[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
@@ -3400,13 +5054,24 @@ index 0000000..382b5d3
 +                var text = snapshot()
 +                var base = prefs.getString("base-$id", "").orEmpty()
 +                var saved = false
++                var linkStatus = ""
 +                var peers = 0
 +                for (attempt in 0..2) {
 +                    currentCoroutineContext().ensureActive()
 +                    status("正在同步自托管词库")
 +                    val request = JSONObject().put("id", id).put("base", base)
 +                    if (text != null) request.put("snapshot", text)
++                    val include = prefs.getBoolean(Associations.SYNC, false)
++                    if (include) request.put("linksV1", Associations.instance.export())
 +                    val response = post("sync", request)
++                    if (include && prefs.getBoolean(Associations.SYNC, false) &&
++                        prefs.getString("profile", null) == hub.encoded) {
++                        val links = response.optJSONObject("linksV1")
++                        linkStatus = if (links == null) " · 服务器未支持联想" else {
++                            Associations.instance.replacePeers(hub.scope, links.getJSONArray("others"))
++                            " · 联想 " + links.getInt("accepted") + " 条"
++                        }
++                    }
 +                    base = response.getString("base")
 +                    val incoming = response.getJSONObject("peers")
 +                    peers = incoming.length()
@@ -3438,7 +5103,7 @@ index 0000000..382b5d3
 +                val stamp = SimpleDateFormat("MM-dd HH:mm", Locale.CHINA).format(Date())
 +                if (!saved && (peers > 0 || text != null)) throw SyncIssue("未收到云端保存确认")
 +                prefs.edit().putString("base-$id", base).putString("last",
-+                    if (saved) "$stamp 已同步 · 有效词条 $count 条" else "$stamp 已连接，尚无学习词").apply()
++                    (if (saved) "$stamp 已同步 · 有效词条 $count 条" else "$stamp 已连接，尚无学习词") + linkStatus).apply()
 +                status("点击立即同步")
 +                return true
 +            } finally {
@@ -3518,12 +5183,12 @@ index 0000000..2cbc607
 +}
 diff --git a/app/src/main/res/values/zrm17.xml b/app/src/main/res/values/zrm17.xml
 new file mode 100644
-index 0000000..854de07
+index 0000000..26dc665
 --- /dev/null
 +++ b/app/src/main/res/values/zrm17.xml
 @@ -0,0 +1,3 @@
 +<resources>
-+    <string name="app_name_zrm17">同文17键（说点啥）</string>
++    <string name="app_name_zrm17">同文17键</string>
 +</resources>
 diff --git a/app/src/typingTest/AndroidManifest.xml b/app/src/typingTest/AndroidManifest.xml
 new file mode 100644

@@ -690,6 +690,19 @@ local combo_input, combo_start
 local character_end
 local candidate_offset = 0
 
+-- 只有独立 APK 才打开原生横向选音栏。通知只含已确认的字节数和目标序号，
+-- 不把原码、拼音或词句放入选项名。读音和锁定状态从同一帧的原码取得。
+local native_strip = false
+local last_span = ""
+local function publish_span(ctx, start, target)
+  if not native_strip then return end
+  local span = "_zrm_span_" .. start .. "_" .. (target or 0)
+  if span ~= last_span then
+    last_span = span
+    ctx:set_option(span, not ctx:get_option(span))
+  end
+end
+
 local function parse_tokens(s)
   local tokens = {}
   local i = 1
@@ -866,13 +879,18 @@ local function sync_keyboard(ctx, force)
   if ctx:get_option("ascii_mode") or #ctx.input == 0 or not ctx:is_composing() then
     manual_target_idx, character_end, combo_input = nil, nil, nil
     manual_bar_open = false
+    publish_span(ctx, 0, 0)
     show_slots(ctx, nil)
     emit_keyboard(ctx, base_kb, force)
     return
   end
-  local tokens = parse_tokens(ctx.input:sub(get_unconfirmed_start(ctx) + 1))
+  local start = get_unconfirmed_start(ctx)
+  local tokens = parse_tokens(ctx.input:sub(start + 1))
   local idx = resolve_target_idx(tokens)
-  if idx and (ctx:get_option("auto_syl_bar") or manual_bar_open) then
+  local visible = ctx:get_option("auto_syl_bar") or manual_bar_open
+  if native_strip and visible and not idx then idx = last_locked_idx(tokens) end
+  publish_span(ctx, start, visible and idx)
+  if idx and visible then
     show_slots(ctx, nil)
     local prefix = alt_layout and "w_" or "s_"
     local code = token_code17(tokens[idx])
@@ -920,10 +938,52 @@ local function pick_character(ctx, start_pos, tokens)
   end
 end
 
--- 只调整首屏，保留原 Candidate 对象的编码范围和用户词频学习。
--- 原首选不动，优先补一个两字前缀和三个单字，剩余候选保持原顺序。
+-- Keep the native Rime selection/space path, including Chinese fallback candidates.
+-- The table is built lazily and bucketed by two folded keys. No 2^n expansion.
+local by_pair, firsts
+local function english(input, seg, env)
+  local ctx = env.engine.context
+  if not native_strip or not ctx:get_option("_zrm_english") or seg.start ~= 0
+      or ctx:get_option("ascii_mode") or #input ~= #ctx.input or not input:match("^[a-z]+$") then return end
+  if not by_pair then
+    by_pair, firsts = {}, {}
+    for code, word in require("zrm17_words"):gmatch("([a-z]+) ([a-zA-Z]+)") do
+      local pair, initial = code:sub(1,2), code:sub(1,1)
+      local bucket = by_pair[pair] or {}
+      bucket[#bucket + 1] = {code, word}
+      by_pair[pair] = bucket
+      local short = firsts[initial] or {}
+      if #short < 12 or #code == 1 then short[#short + 1] = {code, word} end
+      firsts[initial] = short
+    end
+  end
+  local more, n = {}, 0
+  local function emit(word)
+    local item = Candidate("zrm_en", seg.start, seg._end, word, "")
+    item.quality = 1000 - n
+    n = n + 1
+    yield(item)
+  end
+  for _, entry in ipairs((#input == 1 and firsts[input] or by_pair[input:sub(1,2)]) or {}) do
+    if entry[1] == input then
+      emit(entry[2])
+    elseif #more < 6 and entry[1]:sub(1, #input) == input then
+      more[#more + 1] = entry[2]
+    end
+  end
+  for _, word in ipairs(more) do
+    if n >= 8 then break end
+    emit(word)
+  end
+end
+
+-- 只调整中文首屏，保留原 Candidate 对象的编码范围和用户词频学习。
 local function candidates(input, env)
   local ctx = env.engine.context
+  if native_strip and ctx:get_option("_zrm_english") then
+    for cand in input:iter() do yield(cand) end
+    return
+  end
   local offset = candidate_offset
   local function offer(cand)
     if offset > 0 then
@@ -1011,9 +1071,48 @@ local function scroll_candidates(ctx, direction)
   ctx:refresh_non_confirmed_composition()
 end
 
+-- 仅在独立 APK 的万象方案中启用。Octagram 最长搭配 6 字，保留至多
+-- 5 个前文汉字。只用 Rime 已经上屏的内容，不请求宿主输入框的文本。
+local function prepare_context(ctx)
+  local history = ctx.commit_history
+  if ctx:get_option("_zrm_context_reset") then
+    history:clear()
+    ctx:set_option("_zrm_context_reset", false)
+  end
+  if not ctx:get_option("_zrm_context_allowed") then
+    history:clear()
+    return
+  end
+  if #ctx.input ~= 0 or history:empty() then return end
+  local tail = ""
+  local count = 0
+  for _, entry in history:iter() do
+    local text = entry.text
+    local pos = #text + 1
+    local boundary = false
+    while pos > 1 and count < 5 do
+      pos = utf8.offset(text, -1, pos)
+      local c = utf8.codepoint(text, pos)
+      if not ((c >= 0x4e00 and c <= 0x9fff) or (c >= 0x3400 and c <= 0x4dbf)) then
+        boundary = true
+        break
+      end
+      tail = utf8.char(c) .. tail
+      count = count + 1
+    end
+    if count == 5 or entry.type == "zrm_context" or boundary or #text == 0 then break end
+  end
+  -- 用一次截断的上下文代替旧记录，保证前文不会重复拼接或跨越标点。
+  if tail ~= history:latest_text() then
+    history:clear()
+    if tail ~= "" then history:push("zrm_context", tail) end
+  end
+end
+
 local processor = {}
 
 function processor.init(env)
+  last_span = ""
   alt_layout = false
   last_emitted_kb = "zrm_17key"
   manual_target_idx = nil
@@ -1022,7 +1121,20 @@ function processor.init(env)
   combo_input, character_end = nil, nil
   candidate_offset = 0
   local ctx = env.engine.context
+  env.with_context = native_strip and env.engine.schema.config:get_bool("translator/contextual_suggestions")
+  if env.with_context then
+    ctx.commit_history:clear()
+    env.context_conn = ctx.option_update_notifier:connect(function(c, option)
+      if option == "_zrm_context_reset" or option == "_zrm_context_allowed" or option == "ascii_mode" then
+        c.commit_history:clear()
+      end
+    end)
+  end
   env.update_conn = ctx.update_notifier:connect(function(c)
+    if native_strip and #c.input == 0 and env.had_input and c:get_option("_zrm_english") then
+      c:set_option("_zrm_english", false)
+    end
+    env.had_input = #c.input > 0
     sync_keyboard(c, false)
   end)
   env.select_conn = ctx.select_notifier:connect(function(c)
@@ -1032,6 +1144,7 @@ function processor.init(env)
     sync_keyboard(c, false)
   end)
   env.commit_conn = ctx.commit_notifier:connect(function(c)
+    if native_strip and c:get_option("_zrm_english") then c:set_option("_zrm_english", false) end
     candidate_offset = 0
     manual_target_idx, character_end, combo_input = nil, nil, nil
     manual_bar_open = false
@@ -1040,6 +1153,10 @@ function processor.init(env)
 end
 
 function processor.fini(env)
+  if env.context_conn then
+    env.context_conn:disconnect()
+    env.context_conn = nil
+  end
   if env.update_conn then
     env.update_conn:disconnect()
     env.update_conn = nil
@@ -1060,6 +1177,14 @@ function processor.func(key, env)
   end
   local ctx = env.engine.context
   local repr = key:repr()
+  if env.with_context then prepare_context(ctx) end
+
+  if native_strip and repr == "Shift+F4" and not ctx:get_option("ascii_mode") then
+    candidate_offset = 0
+    ctx:set_option("_zrm_english", not ctx:get_option("_zrm_english"))
+    if ctx:is_composing() then ctx:refresh_non_confirmed_composition() end
+    return kAccepted
+  end
 
   if repr == "Shift+F1" or repr == "Shift+F2" then
     scroll_candidates(ctx, repr == "Shift+F2" and 1 or -1)
@@ -1092,12 +1217,22 @@ function processor.func(key, env)
     if repr == "BackSpace" or repr == "Shift+F3" then return kAccepted end
   end
 
-  local slot = tonumber(repr:match("^F([5-8])$"))
+  -- 原生栏点击是一次原子选音。序号来自这次按键临时设置的选项，
+  -- 包括分隔符，已选汉字前缀不计入。无须用多次 F2 移动光标。
+  local direct = native_strip and tonumber(repr:match("^Control%+F([5-8])$"))
+  local slot = direct or tonumber(repr:match("^F([5-8])$"))
   if repr == "F1" or repr == "F2" or repr == "F3" or repr == "Shift+F3" or slot then
     if #ctx.input == 0 then return kAccepted end
     local start = get_unconfirmed_start(ctx)
     local tokens = parse_tokens(ctx.input:sub(start + 1))
     local idx = resolve_target_idx(tokens)
+    if direct then
+      idx = nil
+      for i = 1, #tokens do
+        if ctx:get_option("_zrm_pick_" .. i) then idx = i; break end
+      end
+      if not idx then return kNoop end
+    end
     local opts = readings(tokens[idx])
     if slot then
       slot = slot - 4
@@ -1110,6 +1245,7 @@ function processor.func(key, env)
         sync_keyboard(ctx, false)
         return kAccepted
       end
+      if direct then return kAccepted end
       -- 对应 Slot_1..4 未使用时的「重选 / 选字 / 上音 / 下音」。
       repr = ({"F9", "Shift+F3", "F1", "F2"})[slot]
     end
@@ -1199,6 +1335,7 @@ function processor.func(key, env)
 end
 
 return {
+  english = { func = english },
   processor = processor,
   candidates = {
     init = function(env) env.reverse = ReverseLookup("my_rime_ice") end,
