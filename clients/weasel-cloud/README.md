@@ -1,6 +1,8 @@
 # 小狼毫 0.18.0 · 云词库集成版
 
-[下载安装程序](https://github.com/BillDior/rime-cloud-ime/releases/download/weasel-cloud-v1.0.0/WeaselCloud-0.18.0-x64-Setup.exe) · [发布说明、校验值和对应源码](https://github.com/BillDior/rime-cloud-ime/releases/tag/weasel-cloud-v1.0.0)
+[下载安装程序 1.0.1](https://github.com/BillDior/rime-cloud-ime/releases/download/weasel-cloud-v1.0.1/WeaselCloud-0.18.0-x64-Setup-1.0.1.exe) · [发布说明、校验值和对应源码](https://github.com/BillDior/rime-cloud-ime/releases/tag/weasel-cloud-v1.0.1)
+
+**遇到 Windows 错误 299 或 ReadProcessMemory 提示时**，关闭旧安装程序，改用 1.0.1。新版只在小狼毫运行时核对一次程序路径，随后等待正常退出。若提示仍在运行，可先在托盘退出小狼毫，安装后从开始菜单打开。1.0.1 和 1.0.0 包含相同的小狼毫服务程序。已看到「云词库设置」的用户无需重装。若安装框显示「还原官方小狼毫」，点「取消」即可保留集成版。
 
 这是基于[官方小狼毫 0.18.0](https://github.com/rime/weasel/releases/tag/0.18.0) 的社区修改版，适用于 Windows 10 / 11 x64。右键小狼毫托盘图标即可打开「云词库设置」或「立即同步云词库」。原来的「用户资料同步」继续执行 Rime 本地同步。
 

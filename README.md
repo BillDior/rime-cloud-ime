@@ -11,7 +11,7 @@
 | 在 Android 上打字 | [下载 v14 ARM64 APK](https://github.com/BillDior/rime-cloud-ime/releases/download/v14/trime-zrm17-v14-arm64.apk) · [发布说明与校验值](https://github.com/BillDior/rime-cloud-ime/releases/tag/v14) · [安装指南](clients/trime-bibi/START.md) |
 | 自己构建 Android 客户端 | 准备 Python 3.12、Git、JDK 17、Android SDK 36 和 Build Tools 35.0.0，运行 `python scripts/build_trime.py --fetch` |
 | 在手机和电脑间同步学习词 | [自建同步服务](deploy/mobile/README.md)，各端导入同一份服务器配置，逐台授权 |
-| 在小狼毫里直接同步 | [Windows x64 托盘集成版](https://github.com/BillDior/rime-cloud-ime/releases/download/weasel-cloud-v1.0.0/WeaselCloud-0.18.0-x64-Setup.exe) · [安装与还原](clients/weasel-cloud/README.md)，需要已安装官方小狼毫 0.18.0 |
+| 在小狼毫里直接同步 | [Windows x64 托盘集成版](https://github.com/BillDior/rime-cloud-ime/releases/download/weasel-cloud-v1.0.1/WeaselCloud-0.18.0-x64-Setup-1.0.1.exe) · [安装与还原](clients/weasel-cloud/README.md)，需要已安装官方小狼毫 0.18.0 |
 | 在桌面上使用独立同步工具 | [Windows / macOS 独立版](https://github.com/BillDior/rime-cloud-ime/releases/tag/desktop-sync-v1.0.0) · [接入说明](clients/desktop-sync/README.md) |
 | 使用语音 | Android 可选接入独立的「说点啥」应用，长按空格输入。[手机本地模型与测速](clients/trime-bibi/README.md) · [自托管 Qwen3-ASR](services/qwen3-asr/README.md) · [桌面语音](clients/desktop-voice/README.md) |
 

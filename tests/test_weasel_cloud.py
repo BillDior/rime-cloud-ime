@@ -78,9 +78,16 @@ class TestWeaselCloud(unittest.TestCase):
         self.profile = rime_cloud.Profile.parse(data)
 
     def test_upgrade_and_restore(self):
+        self.check_upgrade([])
+
+    def test_upgrade_while_running_and_restore(self):
+        self.check_upgrade(["live"])
+
+    def check_upgrade(self, options):
         server = self.app / "WeaselServer.exe"
         original = server.read_bytes()
-        subprocess.run([self.build / "TestSetup.exe", self.app], cwd=self.root, env=self.env, check=True)
+        subprocess.run([self.build / "TestSetup.exe", self.app, *options], cwd=self.root,
+                       env=self.env, check=True, timeout=130)
         self.assertEqual(original, server.read_bytes())
         self.assertFalse(list(self.app.glob("*.bak")))
 

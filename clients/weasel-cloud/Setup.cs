@@ -4,13 +4,16 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Security.Principal;
+using System.Text;
 using System.Windows.Forms;
 using Microsoft.Win32;
+using Microsoft.Win32.SafeHandles;
 
 internal static class Setup {
-    const string Caption = "小狼毫 0.18.0 · 云词库集成版";
+    const string Caption = "小狼毫 0.18.0 · 云词库集成版 1.0.1";
     const string Server = "WeaselServer.exe";
     const string Original = "WeaselServer.official-0.18.0.bak";
     const string Stock = "EED64F58B5D194C0154AA5D1D1F303C01B35711E7CA990FF3F64DCEC23E1DE07";
@@ -91,17 +94,61 @@ internal static class Setup {
     static bool Elevated() {
         return new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator);
     }
-    static bool Running(string exe) {
-        bool found = false;
-        foreach (var p in Process.GetProcessesByName("WeaselServer")) using (p) {
-            Check(p.SessionId == Process.GetCurrentProcess().SessionId &&
-                  String.Equals(p.MainModule.FileName, exe, StringComparison.OrdinalIgnoreCase),
-                  "其他版本或其他用户正在运行小狼毫，请先退出。");
-            found = true;
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern IntPtr FindWindow(string className, string title);
+    [DllImport("user32.dll")]
+    static extern uint GetWindowThreadProcessId(IntPtr window, out int pid);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+    [DllImport("kernel32.dll")]
+    static extern SafeWaitHandle OpenProcess(uint rights, bool inherit, int pid);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    static extern bool QueryFullProcessImageName(SafeWaitHandle process, uint flags,
+                                                 StringBuilder name, ref int length);
+    [DllImport("kernel32.dll")]
+    static extern uint WaitForSingleObject(SafeWaitHandle process, uint timeout);
+
+    // Name-only snapshots also catch another session or a server restarting during UAC.
+    static int[] ServerIds() {
+        var processes = Process.GetProcessesByName("WeaselServer");
+        try {
+            return Array.ConvertAll(processes, p => p.Id);
+        } finally {
+            foreach (var p in processes) p.Dispose();
         }
-        return found;
     }
-    static void Start(string path) {
+
+    internal static bool StopForUpdate(string target) {
+        const string busy = "小狼毫正在启动或退出，或另一个用户也在使用。请先从托盘退出小狼毫，再重试。";
+        int[] ids = ServerIds();
+        if (ids.Length == 0) return false;
+        var window = FindWindow("WeaselIPCWindow_1.0", null);
+        int pid;
+        Check(GetWindowThreadProcessId(window, out pid) != 0 && ids.Length == 1 && ids[0] == pid, busy);
+        // Resolve the image once while it is running. Never enumerate modules during teardown.
+        const uint QueryLimitedInformation = 0x1000, Synchronize = 0x100000;
+        using (var handle = OpenProcess(QueryLimitedInformation | Synchronize, false, pid)) {
+            int capacity = 32768;
+            var image = new StringBuilder(capacity);
+            Check(!handle.IsInvalid && QueryFullProcessImageName(handle, 0, image, ref capacity),
+                  "无法确认小狼毫的安装位置。请先从托盘退出小狼毫，再重试。");
+            Check(String.Equals(image.ToString(), target, StringComparison.OrdinalIgnoreCase),
+                  "正在运行的是另一份小狼毫。请先从托盘退出，再重试。");
+            // Weasel's WM_CLOSE handler calls the same Stop() as its tray Quit command.
+            int owner;
+            Check(GetWindowThreadProcessId(window, out owner) != 0 && owner == pid &&
+                  PostMessage(window, 0x0010, IntPtr.Zero, IntPtr.Zero), busy);
+            Check(WaitForSingleObject(handle, 15000) == 0,
+                  "小狼毫尚未正常退出。请等待当前输入或同步结束，再重试。");
+        }
+        Check(ServerIds().Length == 0, busy);
+        return true;
+    }
+
+    internal static void RestartIfStopped(string path) {
+        if (ServerIds().Length != 0 || !File.Exists(path)) return;
+        string hash = Hash(path);
+        Check(hash == Patched() || hash == Stock, "程序文件校验失败，未自动启动小狼毫。");
         Process.Start(new ProcessStartInfo(path) {
             UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(path)
         }).Dispose();
@@ -116,7 +163,7 @@ internal static class Setup {
             // The elevated worker independently checks HKLM and every file. No paths come from its caller.
             if (args.Length != 0) {
                 Check(args.Length == 1 && args[0] == (restore ? "/restore" : "/upgrade") &&
-                      Elevated() && !Running(target), "安装条件已变化，请重试。");
+                      Elevated() && ServerIds().Length == 0, "安装条件已变化，请重试。");
                 Apply(root, restore);
                 return 0;
             }
@@ -127,14 +174,7 @@ internal static class Setup {
             if (MessageBox.Show(info + "\n\n" + root + "\n\n继续操作？", Caption,
                 MessageBoxButtons.OKCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.OK)
                 return 0;
-            bool active = Running(target);
-            if (active) {
-                using (var stop = Process.Start(new ProcessStartInfo(target, "/quit") {
-                    UseShellExecute = false, WorkingDirectory = root
-                })) Check(stop.WaitForExit(15000), "小狼毫仍在运行，请手动退出后重试。");
-                for (int i = 0; i < 50 && Running(target); i++) System.Threading.Thread.Sleep(100);
-                Check(!Running(target), "请先退出小狼毫。");
-            }
+            bool active = StopForUpdate(target);
             try {
                 if (Elevated()) Apply(root, restore);
                 else using (var worker = Process.Start(new ProcessStartInfo(
@@ -146,10 +186,7 @@ internal static class Setup {
                 }
                 VerifyFile(target, restore ? Stock : Patched());
             } finally {
-                if (!Elevated() && active && !Running(target) && File.Exists(target)) {
-                    string hash = Hash(target);
-                    if (hash == Patched() || hash == Stock) Start(target);
-                }
+                if (!Elevated() && active) RestartIfStopped(target);
             }
             string result = restore ? "已还原官方版。" : "已安装。右键小狼毫托盘图标，选择「云词库设置」。";
             if (!active || Elevated()) result += "\n请用普通用户从开始菜单启动小狼毫。";

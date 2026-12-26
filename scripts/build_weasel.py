@@ -11,7 +11,7 @@ CLOUD = ROOT / "clients/weasel-cloud"
 WEASEL_COMMIT = "4a21139c6cbd7157da36e404369e9ab596b931e6"  # rime/weasel 0.18.0
 VERSION = "0.18.0"
 PRODUCT = VERSION + ".0"
-SETUP = f"WeaselCloud-{VERSION}-x64-Setup.exe"
+SETUP = f"WeaselCloud-{VERSION}-x64-Setup-1.0.1.exe"
 PROJECTS = ["WeaselIPC", "WeaselIPCServer", "WeaselUI", "RimeWithWeasel", "WeaselServer"]
 DEFINES = ["UNICODE", "_UNICODE", "NDEBUG", "WINDOWS", "MSVC", "VERSION_MAJOR=0",
            "VERSION_MINOR=18", "VERSION_PATCH=0", "PRODUCT_VERSION=" + PRODUCT,
