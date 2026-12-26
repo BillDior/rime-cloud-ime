@@ -2,6 +2,15 @@
 
 Windows 小狼毫和 macOS 鼠须管可以与 Android 共用[自托管词库服务](https://github.com/BillDior/rime-cloud-ime/blob/master/deploy/mobile/README.md)。入口随本项目的桌面配置包安装。输入法托盘里的原生「同步」仍只负责 Rime 本地同步。云同步默认关闭，不影响离线打字。
 
+## 已部署输入法，直接下载
+
+已经使用本项目的 `my_rime_ice` 词库时，下载对应的[单文件版](https://github.com/BillDior/rime-cloud-ime/releases/tag/desktop-sync-v1.0.0)，无需解压或重新部署。正在使用旧同步工具的用户请先按下方迁移说明停用原任务。
+
+- [Windows x64](https://github.com/BillDior/rime-cloud-ime/releases/download/desktop-sync-v1.0.0/RimeCloudSync-1.0.0-windows-x64.exe) 双击打开，自带 Python。选择「添加到开始菜单」或「开启自动同步」时，会把程序保存到 `%LOCALAPPDATA%\RimeCloudIME\bin`。以后可从开始菜单打开。更新单文件版后，重新点一次「添加到开始菜单」即可更新这份程序。关闭同步后如需卸载，可断开服务器，移除该程序及其开始菜单快捷方式。
+- [macOS](https://github.com/BillDior/rime-cloud-ime/releases/download/desktop-sync-v1.0.0/RimeCloudSync-1.0.0-macos.pyz) 需要带 Tcl/Tk 的 Python 3.12 或更新版。将文件保存到固定目录，在该目录运行 `python3 -Es RimeCloudSync-1.0.0-macos.pyz`。开启自动同步后请保留这个文件。
+
+打开后从下方第 3 步开始。Windows 可用 PowerShell 的 `Get-FileHash` 核对发布页提供的 SHA256SUMS.txt。单文件程序未做代码签名。
+
 ## 第一次连接
 
 1. 安装带 Tcl/Tk 的 Python 3.12 或更高版本，使用小狼毫 0.18.0 或更新版，或支持 `--sync` 的鼠须管。先部署本项目的 26 键方案，输入中文选一次词。每台设备保留自己的 `installation.yaml`，无需改 `sync_dir`。
@@ -16,7 +25,7 @@ Windows 小狼毫和 macOS 鼠须管可以与 Android 共用[自托管词库服�
 - 已经在用本项目的 `my_rime_ice` 词库时，可直接打开源码中的启动器。也可在仓库根目录运行 `python scripts/build_bundle.py --sync-only`，把 `dist/rime-cloud-sync.zip` 里的 `cloud-sync` 文件夹解压到固定目录。无需覆盖方案、重装输入法或重新部署。开启定时任务后请保留这个路径。
 - 先在原工具完成最后一次同步，备份本机配置和词库，停用原工具的自动同步。保留本机安装 ID 和用户词库。新客户端会独立生成凭据，不会读取旧工具的密钥。
 - 如果服务端提示同一安装 ID 已占用，核对新旧指纹后，只撤销原来这台电脑的授权，再允许新指纹。服务端保留历史快照，第一次同步会通过 Rime 合并。不要撤销其他设备或删除云端目录。
-- 本客户端自身升级时，直接更新文件并保留路径即可。移动目录前请先关闭自动同步，移动后重新开启并更新快捷方式。
+- 配置包的脚本版升级时，直接更新文件并保留路径即可。移动目录前请先关闭自动同步，移动后重新开启并更新快捷方式。
 
 ## 数据和故障排查
 

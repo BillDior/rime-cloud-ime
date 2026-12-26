@@ -157,6 +157,20 @@ class TestDesktop(unittest.TestCase):
             self.assertEqual(cloud.run("tick")[0], 0)
             client.assert_not_called()
 
+    def test_portable_program_is_installed_only_on_opt_in(self):
+        download = self.folder / "download.exe"
+        download.write_bytes(b"version1")
+        with patch.object(schedule, "state_dir", return_value=self.folder), \
+                patch.object(sys, "frozen", True, create=True), patch.object(sys, "executable", str(download)):
+            installed = self.folder / "bin/RimeCloudSync.exe"
+            schedule.windows_command("off")
+            self.assertFalse(installed.exists())
+            self.assertEqual(schedule.windows_command("links"), (str(installed), ""))
+            self.assertEqual(installed.read_bytes(), b"version1")
+            download.write_bytes(b"version2")
+            self.assertEqual(schedule.windows_command("on"), (str(installed), ""))
+            self.assertEqual(installed.read_bytes(), b"version2")
+
     @unittest.skipUnless(os.name == "nt", "Windows PowerShell")
     def test_task_script_and_upgrade(self):
         shell = ["powershell.exe", "-NoProfile", "-NonInteractive"]

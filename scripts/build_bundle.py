@@ -12,6 +12,7 @@ import zipfile
 REPO_ROOT = Path(__file__).resolve().parent.parent
 RIME_ROOT = REPO_ROOT / "rime"
 DESKTOP_SYNC = REPO_ROOT / "clients" / "desktop-sync"
+SYNC_MODULES = ("cloud.py", "rime_cloud.py", "native_rime.py", "local_state.py", "schedule.py")
 
 
 def _bundle_desktop_sync(dst: Path, platform: str = "both") -> None:
@@ -19,8 +20,7 @@ def _bundle_desktop_sync(dst: Path, platform: str = "both") -> None:
     target = dst / "cloud-sync"
     target.mkdir()
     launchers = {"windows": "CloudSync.cmd", "macos": "CloudSync.command"}
-    for name in ("cloud.py", "rime_cloud.py", "native_rime.py", "local_state.py",
-                 "schedule.py", "README.md"):
+    for name in (*SYNC_MODULES, "README.md"):
         shutil.copyfile(DESKTOP_SYNC / name, target / name)
     for system, launcher in launchers.items():
         if platform in ("both", system):

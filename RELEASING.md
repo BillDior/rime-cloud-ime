@@ -13,6 +13,12 @@
 
 手机配置文件需要通过可信渠道单独传给受信设备。不要把它加入公开安装包。桌面用户生成的词库包也可能带有个人数据。
 
+## 桌面云同步单文件版
+
+在干净的 Windows x64 环境中用带 Tcl/Tk 的 Python 3.12 创建虚拟环境。安装 `pyinstaller==6.22.3` 和 `packaging==26.4`，运行 `python scripts/build_desktop_sync.py`。在其他平台加 `--zipapp-only` 可单独生成 Python 应用。核对脚本内版本、发布标签、下载链接和校验值。只上传 `dist/desktop` 中本次生成的 EXE、PYZ、第三方许可及 SHA256SUMS.txt。
+
+测试时可将 `RIME_DICT_MANAGER` 环境变量设为官方 librime 的 `rime_dict_manager` 可执行文件绝对路径，运行完整测试以验证原生词库合并、历史恢复和拉黑。所有测试使用临时用户目录和合成词条。
+
 ## 自托管语音
 
 按 [Qwen3-ASR 部署说明](services/qwen3-asr/README.md) 安装依赖，另运行 `python -m unittest discover -s services/qwen3-asr -v`。只发布源代码、通用示例和文档。核对示例里的域名、SSH 路径和套接字，排除真实配置、凭据校验值、录音、测速输出及模型文件。

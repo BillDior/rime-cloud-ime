@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -13,11 +14,22 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
 import build_bundle  # noqa: E402
+import build_desktop_sync  # noqa: E402
 import import_baidu_dict  # noqa: E402
 import import_contacts  # noqa: E402
 
 
 class TestScripts(unittest.TestCase):
+    def test_desktop_zipapp(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app = build_desktop_sync.build_zipapp(Path(tmp))
+            with zipfile.ZipFile(app) as archive:
+                self.assertEqual(set(archive.namelist()), {"__main__.py", *build_bundle.SYNC_MODULES})
+            subprocess.run([sys.executable, "-Es", app, "--help"], check=True, capture_output=True)
+            code = ("import sys,plistlib;sys.path.insert(0,sys.argv[1]);import schedule;"
+                    "assert plistlib.loads(schedule.agent())['ProgramArguments'][-2:]==[sys.argv[1],'tick']")
+            subprocess.run([sys.executable, "-Es", "-c", code, str(app.resolve())], cwd=tmp, check=True)
+
     def test_sync_only_package_contains_just_client_files(self):
         with tempfile.TemporaryDirectory() as tmp:
             output = Path(tmp)
