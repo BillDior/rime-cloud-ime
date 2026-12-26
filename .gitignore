@@ -16,6 +16,8 @@ rime/common/custom_phrase_double.txt
 *.key
 *.p12
 *.pfx
+*.dpapi
+clients/desktop-sync/state.json
 *.vcf
 *.tar.gz
 devices.json

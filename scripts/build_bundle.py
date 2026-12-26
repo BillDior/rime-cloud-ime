@@ -6,10 +6,38 @@ import argparse
 from pathlib import Path
 import re
 import shutil
+import tempfile
 import zipfile
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 RIME_ROOT = REPO_ROOT / "rime"
+DESKTOP_SYNC = REPO_ROOT / "clients" / "desktop-sync"
+
+
+def _bundle_desktop_sync(dst: Path, platform: str = "both") -> None:
+    # Only shipping sources. Local credentials, receipts and Python caches stay out.
+    target = dst / "cloud-sync"
+    target.mkdir()
+    launchers = {"windows": "CloudSync.cmd", "macos": "CloudSync.command"}
+    for name in ("cloud.py", "rime_cloud.py", "native_rime.py", "local_state.py",
+                 "schedule.py", "README.md"):
+        shutil.copyfile(DESKTOP_SYNC / name, target / name)
+    for system, launcher in launchers.items():
+        if platform in ("both", system):
+            shutil.copyfile(DESKTOP_SYNC / launcher, target / launcher)
+            if system == "macos":
+                (target / launcher).chmod(0o755)
+
+
+def build_sync_only(output_dir: Path) -> Path:
+    """For an existing installation, without fetching or copying any dictionaries."""
+    output_dir.mkdir(parents=True, exist_ok=True)
+    archive = output_dir / "rime-cloud-sync.zip"
+    with tempfile.TemporaryDirectory() as tmp:
+        _bundle_desktop_sync(Path(tmp))
+        _zip_dir(Path(tmp), archive)
+    return archive
+
 
 UPSTREAM_SKIP_NAMES = {
     ".git",
@@ -18,7 +46,6 @@ UPSTREAM_SKIP_NAMES = {
     "README.md",
     "LICENSE",
     "others",
-    "installation.yaml",
     "default.custom.yaml",
     "weasel.custom.yaml",
     "squirrel.custom.yaml",
@@ -26,17 +53,20 @@ UPSTREAM_SKIP_NAMES = {
     "double_pinyin.custom.yaml",
 }
 
+_runtime_files = shutil.ignore_patterns("cloud-sync", "installation.yaml", "rime-cloud.json",
+                                       "state.json", "*.dpapi", "*.userdb", "*.userdb.txt")
+
 
 def _copy_tree(src: Path, dst: Path, *, skip_names: set[str] | None = None) -> None:
     if not src.exists():
         return
     skip = skip_names or set()
     for item in src.iterdir():
-        if item.name in skip or item.name == "installation.yaml":
+        if item.name in skip or _runtime_files(src, [item.name]):
             continue
         target = dst / item.name
         if item.is_dir():
-            shutil.copytree(item, target, dirs_exist_ok=True)
+            shutil.copytree(item, target, dirs_exist_ok=True, ignore=_runtime_files)
         else:
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(item, target)
@@ -97,7 +127,15 @@ def _zip_dir(src_dir: Path, zip_path: Path) -> None:
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         for file_path in sorted(src_dir.rglob("*")):
             if file_path.is_file():
-                zf.write(file_path, arcname=file_path.relative_to(src_dir))
+                relative = file_path.relative_to(src_dir)
+                if relative.as_posix() == "cloud-sync/CloudSync.command":
+                    # Preserve Finder double-click support even when built on Windows.
+                    info = zipfile.ZipInfo.from_file(file_path, arcname=relative)
+                    info.create_system = 3
+                    info.external_attr = 0o100755 << 16
+                    zf.writestr(info, file_path.read_bytes(), compress_type=zipfile.ZIP_DEFLATED)
+                else:
+                    zf.write(file_path, arcname=relative)
 
 
 def _inject_table_into_my_dict(bundle_dir: Path, table_name: str) -> None:
@@ -434,8 +472,6 @@ def build_bundles(
             f"未找到上游 rime-ice 目录: {upstream_dir}（请先运行 python scripts/fetch_upstream.py）"
         )
 
-    if output_dir.exists():
-        shutil.rmtree(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
 
     platforms = {
@@ -447,6 +483,8 @@ def build_bundles(
     built: dict[str, Path] = {}
     for plat, (layer_name, extra_skip, is_android) in platforms.items():
         dst = output_dir / plat
+        if dst.exists():
+            shutil.rmtree(dst)
         dst.mkdir(parents=True, exist_ok=True)
 
         # 1. Upstream rime-ice base
@@ -464,6 +502,8 @@ def build_bundles(
             (dst / "custom_phrase_double.txt").write_text("# User phrases\n", encoding="utf-8")
         # 4. Platform-specific schemas/themes/configs
         _copy_tree(rime_root / layer_name, dst, skip_names=extra_skip)
+        if not is_android:
+            _bundle_desktop_sync(dst, plat)
 
         # 4b. Android 17-key folded phrase and cn-en tables
         if is_android:
@@ -511,7 +551,11 @@ def main() -> int:
     parser.add_argument("--output", type=Path, default=REPO_ROOT / "dist")
     parser.add_argument("--grammar", type=Path, default=None, help="可选 .gram 语法模型路径")
     parser.add_argument("--zip", action="store_true", help="同时生成 zip 压缩包便于传输到手机")
+    parser.add_argument("--sync-only", action="store_true", help="仅为已安装的桌面端打包云同步，无需下载词库")
     args = parser.parse_args()
+    if args.sync_only:
+        print(f"Built desktop sync: {build_sync_only(args.output)}")
+        return 0
 
     grammar = args.grammar
     if grammar is None:

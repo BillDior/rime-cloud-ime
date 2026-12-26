@@ -9,10 +9,10 @@ ROOT = Path(__file__).resolve().parents[1]
 PRIVATE_NAMES = {
     "devices.json", "server.key", "id_ed25519", "id_rsa", "authorized_keys", "config.json",
     "known_hosts", "my_custom.dict.yaml", "my_contacts.dict.yaml", "custom_phrase_double.txt",
-    "rime-cloud.json", "installation.yaml", ".env", "profile.json",
+    "rime-cloud.json", "installation.yaml", ".env", "profile.json", "state.json",
 }
 EXTENSIONS = (".apk", ".pem", ".key", ".pfx", ".crt", ".cer", ".der", ".p12", ".jks", ".keystore",
-              ".userdb.txt", ".vcf", ".log", ".db", ".sqlite", ".bundle", ".zip", ".tar.gz")
+              ".userdb.txt", ".vcf", ".log", ".db", ".sqlite", ".bundle", ".zip", ".tar.gz", ".dpapi")
 PATTERNS = {
     "key or certificate": re.compile(rb"-----BEGIN (?:[A-Z ]*PRIVATE KEY-----|CERTIFICATE-----\s+[A-Za-z0-9+/]{20,})"),
     "credential": re.compile(rb"(?:gh[pousr]_\w{24,}|github_pat_\w{20,}|AKIA[A-Z0-9]{16}|AIza\w{30,}|https?://[^ /\s]+:[^ /\s]+@)"),

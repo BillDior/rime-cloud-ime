@@ -18,6 +18,17 @@ import import_contacts  # noqa: E402
 
 
 class TestScripts(unittest.TestCase):
+    def test_sync_only_package_contains_just_client_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp)
+            with zipfile.ZipFile(build_bundle.build_sync_only(output)) as archive:
+                files = {"cloud.py", "local_state.py", "native_rime.py", "rime_cloud.py",
+                         "schedule.py", "CloudSync.cmd", "CloudSync.command", "README.md"}
+                self.assertEqual(set(archive.namelist()), {"cloud-sync/" + name for name in files})
+                command = archive.getinfo("cloud-sync/CloudSync.command")
+                self.assertEqual((command.external_attr >> 16) & 0o777, 0o755)
+                self.assertNotIn(b"\r", archive.read(command))
+
     def test_build_bundle_without_and_with_grammar(self) -> None:
         with tempfile.TemporaryDirectory(prefix="rime_bundle_test_") as tmp:
             root = Path(tmp)
@@ -27,8 +38,11 @@ class TestScripts(unittest.TestCase):
             (upstream / "rime_ice.dict.yaml").write_text("---\nname: rime_ice\n...\n", encoding="utf-8")
             (upstream / "double_pinyin.schema.yaml").write_text("schema:\n  schema_id: double_pinyin\n", encoding="utf-8")
             (upstream / "installation.yaml").write_text("installation_id: should-not-copy\n", encoding="utf-8")
+            (upstream / "cloud-sync").mkdir()
+            (upstream / "cloud-sync/state.json").write_text("{}")
             en_dir = upstream / "en_dicts"
             en_dir.mkdir()
+            (en_dir / "rime-cloud.json").write_text("{}")
             (en_dir / "cn_en_double_pinyin.txt").write_text(
                 "# cn_en test\nB站\tbvj\t100\nMac电脑\tmacdn\t100\n",
                 encoding="utf-8",
@@ -42,6 +56,8 @@ class TestScripts(unittest.TestCase):
             )
             (fixture / "common/custom_phrase_double.txt").write_text("你好，世界！\tnhsj\t10\n", encoding="utf-8")
             out_no_gram = root / "dist_no_gram"
+            out_no_gram.mkdir()
+            (out_no_gram / "other-artifact").touch()
             built = build_bundle.build_bundles(
                 rime_root=fixture,
                 upstream_dir=upstream,
@@ -53,6 +69,14 @@ class TestScripts(unittest.TestCase):
             self.assertFalse((built["windows"] / "squirrel.custom.yaml").exists())
             self.assertFalse((built["windows"] / "zrm_17key.schema.yaml").exists())
             self.assertFalse((built["windows"] / "installation.yaml").exists())
+            self.assertFalse((built["windows"] / "en_dicts/rime-cloud.json").exists())
+            self.assertTrue((out_no_gram / "other-artifact").exists())
+            for system, launcher in (("windows", "CloudSync.cmd"), ("macos", "CloudSync.command")):
+                with zipfile.ZipFile(out_no_gram / f"rime-{system}.zip") as archive:
+                    self.assertIn("cloud-sync/cloud.py", archive.namelist())
+                    self.assertIn("cloud-sync/" + launcher, archive.namelist())
+                    self.assertEqual(sum(p.startswith("cloud-sync/") for p in archive.namelist()), 7)
+            self.assertFalse((built["android"] / "cloud-sync").exists())
 
             self.assertTrue((built["macos"] / "squirrel.custom.yaml").exists())
             self.assertFalse((built["macos"] / "weasel.custom.yaml").exists())

@@ -24,7 +24,18 @@ rsync -a \
   --exclude='installation.yaml' \
   --exclude='*.userdb/' \
   --exclude='*.userdb.txt' \
+  --exclude='sync/' \
+  --exclude='my_custom.dict.yaml' --exclude='custom_phrase_double.txt' --exclude='my_contacts.dict.yaml' \
   "${BUNDLE_DIR}/" "${TARGET_DIR}/"
 
+for name in my_custom.dict.yaml custom_phrase_double.txt my_contacts.dict.yaml; do
+  if [[ -f "$BUNDLE_DIR/$name" && ! -e "$TARGET_DIR/$name" ]]; then
+    cp "$BUNDLE_DIR/$name" "$TARGET_DIR/$name"
+  fi
+done
+if [[ -f "$TARGET_DIR/cloud-sync/CloudSync.command" ]]; then
+  chmod +x "$TARGET_DIR/cloud-sync/CloudSync.command"
+  echo "可选云词库：部署后打开 $TARGET_DIR/cloud-sync/CloudSync.command 导入服务器配置。"
+fi
 echo "安装完成: ${TARGET_DIR}"
-echo "提示：点击状态栏鼠须管图标执行【重新部署】。首次使用请复制 installation.yaml.example 为 installation.yaml 并填写唯一 installation_id 与 sync_dir。"
+echo "提示：点击状态栏鼠须管图标执行【重新部署】，保留本机自动生成的 installation.yaml。"

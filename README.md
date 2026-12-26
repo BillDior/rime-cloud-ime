@@ -10,8 +10,8 @@
 | --- | --- |
 | 在 Android 上打字 | [下载 v14 ARM64 APK](https://github.com/BillDior/rime-cloud-ime/releases/download/v14/trime-zrm17-v14-arm64.apk) · [发布说明与校验值](https://github.com/BillDior/rime-cloud-ime/releases/tag/v14) · [安装指南](clients/trime-bibi/START.md) |
 | 自己构建 Android 客户端 | 准备 Python 3.12、Git、JDK 17、Android SDK 36 和 Build Tools 35.0.0，运行 `python scripts/build_trime.py --fetch` |
-| 在其他手机上恢复学习词 | [自建同步服务](deploy/mobile/README.md)，在手机上导入服务器生成的配置，逐台授权 |
-| 在桌面上使用 | 安装小狼毫或鼠须管，按下文生成配置包 |
+| 在手机和电脑间同步学习词 | [自建同步服务](deploy/mobile/README.md)，各端导入同一份服务器配置，逐台授权 |
+| 在桌面上使用 | 安装小狼毫或鼠须管，按下文生成配置包。已安装的可[单独添加云同步](clients/desktop-sync/README.md) |
 | 使用语音 | Android 可选接入独立的「说点啥」应用，长按空格输入。[手机本地模型与测速](clients/trime-bibi/README.md) · [自托管 Qwen3-ASR](services/qwen3-asr/README.md) · [桌面语音](clients/desktop-voice/README.md) |
 
 ## Android
@@ -34,13 +34,15 @@ python scripts/build_bundle.py --zip
 
 解压对应的 `dist/rime-windows.zip` 或 `dist/rime-macos.zip` 到已备份的 Rime 用户目录，再重新部署。也可检查并使用 [Windows](scripts/install_windows.ps1) 或 [macOS](scripts/install_macos.sh) 安装脚本。普通同文可使用 `dist/rime-android.zip`，定制版的触控处理和内置同步需要编译 APK。
 
-桌面版与手机版使用相同的主词库名，设备仍各自保存学习记录。内置云词库同步目前面向 Android。桌面可独立配置 Rime 的同步目录和文件传输工具，参考 [installation.yaml 示例](rime/desktop/installation.yaml.example)。请传输文本快照，不要跨设备复制运行中的数据库。
+两个桌面配置包均内置[云词库设置](clients/desktop-sync/README.md)，默认关闭。部署后打开 Rime 用户目录的 `cloud-sync` 文件夹，在 Windows 双击 `CloudSync.cmd`，macOS 双击 `CloudSync.command`。需要带 Tcl/Tk 的 Python 3.12 或更高版本。导入手机使用的服务器配置，核对并批准电脑的独立指纹，点「立即同步」。收到回执后可开启每 30 分钟一次的空闲同步。
+
+已经使用本项目的 `my_rime_ice` 词库时，可运行 `python scripts/build_bundle.py --sync-only`，只解压 `dist/rime-cloud-sync.zip`，保留现有方案和设备 ID。迁移前先停用其他自动同步工具，详见[迁移和故障排查](clients/desktop-sync/README.md)。请勿跨设备复制运行中的数据库。
 
 如需分类词库，运行下载命令时去掉 `--no-extra-dicts`。可选语法模型使用 `--with-grammar`。导入自己导出的百度词库见 [导入工具](scripts/import_baidu_dict.py)。生成的本地配置包可能包含个人词条，分享前请重新检查。
 
 ## 维护与隐私
 
-手机上授权的服务器可以读取学习词。只连接信任的服务器。不要上传运行数据、服务器配置、密钥、通讯录、个人词表或原始备份。自维护词表和快捷短语缺失时，构建器会创建空表。服务端配对和管理边界见[部署说明](deploy/mobile/README.md)。
+授权的服务器可以读取学习词。只连接信任的服务器。不要上传运行数据、服务器配置、密钥、通讯录、个人词表或原始备份。自维护词表和快捷短语缺失时，构建器会创建空表。服务端配对和管理边界见[部署说明](deploy/mobile/README.md)。
 
 ```sh
 python -m pip install PyYAML

@@ -1,5 +1,6 @@
 # encoding: utf-8
-# 复制为本机用户目录中的 installation.yaml，每台设备必须使用不同的 installation_id！
+# 使用内置云同步时保留 Rime 自动生成的 installation.yaml，无需复制此文件。
+# 仅在手动定制时参考下方示例，每台设备必须使用不同的 installation_id。
 # Windows (小狼毫): %APPDATA%\Rime\installation.yaml
 # macOS   (鼠须管): ~/Library/Rime/installation.yaml
 #
@@ -9,7 +10,7 @@ distribution_code_name: Weasel  # macOS 改为 Squirrel
 distribution_name: "小狼毫"
 installation_id: "windows-desktop"  # macOS 改为 "macos-laptop" 等唯一名称
 
-# 指向本地同步目录（通过 rclone / WebDAV / Syncthing 与 自托管服务器 rime-hub 的 /dav/ 双向同步）
+# 可选的本地快照目录，省略时使用用户目录下的 sync。避免多个同步工具同时写入。
 # Windows 示例（双反斜杠）:
 sync_dir: "C:\\RimeSync"
 # macOS 示例:
