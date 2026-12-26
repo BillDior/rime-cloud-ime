@@ -1,0 +1,7 @@
+{
+  "name": "voice.example.com",
+  "host": "relay.example.com",
+  "identity": "C:\\path\\to\\private\\voice_ed25519",
+  "known_hosts": "C:\\path\\to\\private\\known_hosts",
+  "socket": "/run/rime-voice/upstream.sock"
+}

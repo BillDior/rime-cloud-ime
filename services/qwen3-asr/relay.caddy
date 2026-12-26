@@ -1,0 +1,30 @@
+# Replace the example hostname and check socket permissions before enabling.
+voice.example.com {
+  handle /rime-voice/v1/realtime {
+    route {
+      header Cache-Control "private, no-store"
+      @validVoice {
+        method GET
+        query intent=transcription
+        header Upgrade websocket
+        header_regexp voiceAuth Authorization "^Bearer [A-Za-z0-9._~-]{32,128}$"
+        not header Origin *
+      }
+      handle @validVoice {
+        rewrite * /v1/realtime?intent=transcription
+        reverse_proxy unix//run/rime-voice/upstream.sock {
+          header_up -Cookie
+          header_up -Referer
+          header_up -X-Forwarded-For
+          header_up -X-Real-IP
+          stream_timeout 90s
+          stream_close_delay 90s
+        }
+      }
+      respond 401
+    }
+  }
+  handle {
+    respond 404
+  }
+}

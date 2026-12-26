@@ -55,6 +55,18 @@ trash/
 
 # Runtime data
 deploy/data/
+services/qwen3-asr/boot/
+services/qwen3-asr/relay/
+services/qwen3-asr/logs/
+services/qwen3-asr/venv/
+services/qwen3-asr/local-service.json
+services/qwen3-asr/voice.json
+services/qwen3-asr/mobile.sha256
+services/qwen3-asr/*.wav
+services/qwen3-asr/*.pcm
+services/qwen3-asr/*.gguf
+services/qwen3-asr/*_ed25519
+services/qwen3-asr/*_ed25519.pub
 
 # Python / OS / archives
 __pycache__/

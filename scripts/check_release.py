@@ -1,5 +1,6 @@
 """Audit staged sources or all versions reachable from one release branch. Never print matched values."""
 import argparse
+import json
 import re
 import subprocess
 from pathlib import Path
@@ -26,6 +27,25 @@ def git(*args):
 
 
 def inspect(path, data):
+    if path.startswith("services/qwen3-asr/"):
+        name = Path(path).name.lower()
+        if (name in {"voice.json", "mobile.sha256", "local-service.json"}
+                or name.endswith((".gguf", ".pcm", ".wav", "_ed25519", "_ed25519.pub"))
+                or path.split("/")[2] in {"logs", "boot", "relay", "venv"}):
+            yield "private voice runtime artifact"
+        # The relay settings in source must be example values only.
+        if name == "relay.example.json":
+            try:
+                settings = json.loads(data)
+                if settings != {
+                    "host": "relay.example.com", "name": "voice.example.com",
+                    "identity": r"C:\path\to\private\voice_ed25519",
+                    "known_hosts": r"C:\path\to\private\known_hosts",
+                    "socket": "/run/rime-voice/upstream.sock",
+                }:
+                    yield "non-example voice relay config"
+            except ValueError:
+                yield "invalid voice relay example"
     if (Path(path).name in PRIVATE_NAMES or path.lower().endswith(EXTENSIONS)
             or path.startswith((".local/", ".cache/", "dist/", "deploy/data/"))):
         yield "private path or generated output"

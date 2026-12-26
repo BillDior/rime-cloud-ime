@@ -10,6 +10,7 @@
 | `rime/android/` | Trime 专用配置：`zrm_17key.schema.yaml`、`melt_eng_17key.schema.yaml`、`zrm17.trime.yaml`（竖屏 6×3 + 展开态 9 列居中数字区） |
 | `services/rime-hub/` | Python stdlib `ThreadingHTTPServer` 云端词库管理服务（WebDAV `/dav/*` + REST API + Web UI） |
 | `services/voice-asr/` | Python stdlib OpenAI 兼容 SenseVoice-Small ASR 服务（`sherpa-onnx` + `POST /v1/audio/transcriptions`） |
+| [services/qwen3-asr/](services/qwen3-asr/README.md) | Windows 本机 Qwen3-ASR 1.7B、说点啥 Realtime 协议适配、可选 SSH 中转、开机启动和合成音频测试 |
 | `deploy/` | 手机同步服务快速启动工具和可选的独立 WebDAV、语音服务配置 |
 | `clients/desktop-voice/` | 桌面端多节点故障转移语音客户端及安卓/桌面接入文档 |
 | `clients/trime-bibi/`、`scripts/build_trime.py` | 独立的 17 键 Android 客户端源码补丁、构建脚本、输入框语音预编辑测试、X-ASR 离线配置与测速指南 |

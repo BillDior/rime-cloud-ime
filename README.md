@@ -12,7 +12,7 @@
 | 自己构建 Android 客户端 | 准备 Python 3.12、Git、JDK 17、Android SDK 36 和 Build Tools 35.0.0，运行 `python scripts/build_trime.py --fetch` |
 | 在其他手机上恢复学习词 | [自建同步服务](deploy/mobile/README.md)，在手机上导入服务器生成的配置，逐台授权 |
 | 在桌面上使用 | 安装小狼毫或鼠须管，按下文生成配置包 |
-| 使用语音 | Android 可选接入独立的「说点啥」应用，长按空格输入。[本地模型与测速](clients/trime-bibi/README.md) · [桌面语音](clients/desktop-voice/README.md) |
+| 使用语音 | Android 可选接入独立的「说点啥」应用，长按空格输入。[手机本地模型与测速](clients/trime-bibi/README.md) · [自托管 Qwen3-ASR](services/qwen3-asr/README.md) · [桌面语音](clients/desktop-voice/README.md) |
 
 ## Android
 
