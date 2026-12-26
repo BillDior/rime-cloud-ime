@@ -1,10 +1,10 @@
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index d712604..95003a7 100644
+index d712604..06ace08 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
 @@ -7,11 +7,7 @@
  import org.jetbrains.kotlin.gradle.dsl.JvmTarget
- 
+
  plugins {
 -    id("com.osfans.trime.app-convention")
 -    id("com.osfans.trime.native-app-convention")
@@ -15,18 +15,22 @@ index d712604..95003a7 100644
      alias(libs.plugins.aboutlibraries)
      alias(libs.plugins.kotlin.android)
      alias(libs.plugins.kotlin.serialization)
-@@ -19,24 +15,29 @@ plugins {
+@@ -19,24 +15,33 @@ plugins {
      alias(libs.plugins.ksp)
  }
- 
+
 +val buildVersionName = "3.3.13-zrm17"
++val isolatedTypingTest = providers.gradleProperty("isolatedTypingTest").orNull == "true"
  android {
++    if (isolatedTypingTest) {
++        sourceSets.getByName("debug").manifest.srcFile("src/typingTest/AndroidManifest.xml")
++    }
 +    packaging.jniLibs.useLegacyPackaging = true
      namespace = "com.osfans.trime"
 -    compileSdk = 35
 +    compileSdk = 36
      buildToolsVersion = "35.0.0"
- 
+
      defaultConfig {
          applicationId = "com.osfans.trime.bibi"
          minSdk = 21
@@ -34,9 +38,9 @@ index d712604..95003a7 100644
 -        versionCode = 20260901
 -        versionName = "3.3.12"
 +        testInstrumentationRunner = "com.osfans.trime.VoicePreviewSmoke"
-+        versionCode = 20261230
-+        versionName = "3.3.13-zrm17.13"
- 
++        versionCode = 20261231
++        versionName = "3.3.13-zrm17.14"
+
          multiDexEnabled = true
 -        buildConfigField("String", "BUILDER", "\"${project.builder}\"")
 -        buildConfigField("long", "BUILD_TIMESTAMP", project.buildTimestamp)
@@ -51,9 +55,9 @@ index d712604..95003a7 100644
 +        buildConfigField("String", "OPENCC_VERSION", "\"BiBi 3.3.13\"")
 +        buildConfigField("long", "BUILD_TIMESTAMP", "0L")
      }
- 
+
      base {
-@@ -52,22 +53,13 @@ android {
+@@ -52,22 +57,13 @@ android {
                  getDefaultProguardFile("proguard-android-optimize.txt"),
                  "proguard-rules.pro",
              )
@@ -71,9 +75,9 @@ index d712604..95003a7 100644
          }
          debug {
 -            applicationIdSuffix = ".debug"
-+            applicationIdSuffix = ".zrm17"
++            applicationIdSuffix = if (isolatedTypingTest) ".zrm17.typingtest" else ".zrm17"
 +            isDebuggable = false
- 
+
 -            resValue("string", "trime_app_name", "@string/app_name_debug")
 +            resValue("string", "trime_app_name", "@string/app_name_zrm17")
          }
@@ -142,18 +146,679 @@ index 0000000..13d1c6e
 +        check(bytes == 3500 && result.text == "实时输入" && result.firstMs != null && result.finalMs >= 0)
 +    }
 +}
+diff --git a/app/src/androidTest/java/com/osfans/trime/TypingEngine.kt b/app/src/androidTest/java/com/osfans/trime/TypingEngine.kt
+new file mode 100644
+index 0000000..9079494
+--- /dev/null
++++ b/app/src/androidTest/java/com/osfans/trime/TypingEngine.kt
+@@ -0,0 +1,390 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++package com.osfans.trime
++
++import android.app.Activity
++import android.app.Instrumentation
++import android.content.Intent
++import android.os.Bundle
++import android.view.KeyEvent
++import android.view.View
++import android.view.ViewTreeObserver
++import android.view.inputmethod.EditorInfo
++import android.widget.EditText
++import android.widget.LinearLayout
++import android.widget.TextView
++import androidx.lifecycle.setViewTreeLifecycleOwner
++import com.osfans.trime.core.CandidateProto
++import com.osfans.trime.core.Rime
++import com.osfans.trime.core.RimeApi
++import com.osfans.trime.core.RimeMessage
++import com.osfans.trime.daemon.RimeDaemon
++import com.osfans.trime.data.prefs.AppPrefs
++import com.osfans.trime.data.theme.ThemeManager
++import com.osfans.trime.ime.core.TrimeInputMethodService
++import com.osfans.trime.ime.keyboard.*
++import com.osfans.trime.ime.popup.PopupDelegate
++import kotlinx.coroutines.*
++import java.io.File
++import java.util.Locale
++
++/** Run only in the separate test application. Never use the installed IME's profile. */
++object TypingEngine {
++    private const val schema = "zrm_17key"
++    private const val bypass = "_typing_no_reorder"
++    private val words = listOf("ywhv", "ywhvvyyi", "mzyifh", "bihj", "vsfi")
++    private var candidates = emptyArray<CandidateProto>()
++    private var layout = ""
++    private val commits = StringBuilder()
++
++    @JvmStatic
++    fun run(instrument: Instrumentation, report: Bundle) = runBlocking {
++        val context = instrument.targetContext
++        check(context.packageName.endsWith(".typingtest"))
++        val dir = File(context.filesDir, "fixed-phrases")
++        AppPrefs.defaultInstance().profile.userDataDir.setValue(dir.absolutePath)
++        // The A/B switch is injected only into an isolated fixture, never the shipping filter.
++        val lua = "lua/zrm17_pinyin_picker.lua"
++        val original = context.assets.open("shared/$lua").bufferedReader().use { it.readText() }
++        val marker = "local offset = candidate_offset"
++        val fixture = original.replace(marker, """
++            if ctx:get_option("$bypass") then
++              for cand in input:iter() do yield(cand) end
++              return
++            end
++            $marker
++        """.trimIndent())
++        check(fixture != original)
++        val file = File(dir, lua)
++        file.parentFile!!.mkdirs()
++        if (file.createNewFile()) file.writeText(fixture)
++        check(file.readText() == fixture)
++        val session = RimeDaemon.createSession("typing-engine")
++        val collector = launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
++            session.run { messageFlow }.collect { msg ->
++                when (msg) {
++                    is RimeMessage.CandidateMenuMessage -> candidates = msg.data.candidates
++                    is RimeMessage.CandidateListMessage -> candidates = msg.data.candidates
++                    is RimeMessage.CommitTextMessage -> msg.data.text?.let { commits.append(it) }
++                    is RimeMessage.OptionMessage -> if (msg.data.option.startsWith("_keyboard_")) {
++                        layout = msg.data.option.removePrefix("_keyboard_")
++                    }
++                    else -> Unit
++                }
++            }
++        }
++        try {
++            withTimeout(180_000L) {
++                session.runOnReady {
++                    while (Rime.maintenanceActive || availableSchemata().none { it.id == schema }) delay(250)
++                    if (selectedSchemaId() != schema && !selectSchema(schema)) {
++                        updateConfig()
++                        while (Rime.maintenanceActive) delay(250)
++                        if (selectedSchemaId() != schema) selectSchema(schema)
++                    }
++                    check(selectedSchemaId() == schema) { "schema: " + selectedSchemaId() }
++                    setRuntimeOption("ascii_mode", false)
++                    setRuntimeOption("auto_syl_bar", true)
++                    clearComposition()
++                    for (c in "ywhv") processKey(c.code)
++                    report.putString("engine", "schema=" + selectedSchemaId() + " candidates=" + candidates.size + " layout=" + layout)
++                    check(candidates.isNotEmpty())
++                    clearComposition()
++                    val activity = instrument.startActivitySync(Intent(context, Activity::class.java)
++                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
++                    try {
++                        withContext(Dispatchers.Main) { ThemeManager.init(activity.resources.configuration) }
++                        measure(activity, report)
++                    } finally {
++                        withContext(Dispatchers.Main) { activity.finish() }
++                    }
++                }
++            }
++        } finally {
++            collector.cancelAndJoin()
++            RimeDaemon.destroySession("typing-engine")
++        }
++    }
++
++    private class Board(activity: Activity, id: String) : KeyboardActionListener, KeyboardView.Host {
++        override val service: TrimeInputMethodService get() = error("No system IME")
++        override val popup: PopupDelegate get() = error("Preview disabled")
++        override val labelEnter = "Enter"
++        override fun onPress(keyEventCode: Int) {}
++        override fun onRelease(keyEventCode: Int) {}
++        var lastCommit = ""
++        override fun onAction(action: KeyAction) { actions.add(action.code); lastCommit = action.commit }
++        override fun onKey(keyEventCode: Int, metaState: Int) = error("unexpected key")
++        override fun onText(text: String) = error("unexpected text")
++
++        val actions = mutableListOf<Int>()
++        val theme = ThemeManager.activeTheme
++        val model = Keyboard(activity, theme, theme.presetKeyboards.getValue(id))
++        val view = KeyboardView(activity, theme, model, this, this)
++        val touch = Fingers(view)
++        private val owner = TestOwner()
++        val keys = model.keys.associate { it.code to view.getChildAt(it.index) }
++        init {
++            view.setViewTreeLifecycleOwner(owner)
++        }
++        fun letter(c: Char) = keys.getValue(KeyEvent.KEYCODE_A + (c - 'a'))
++    }
++
++    private fun summary(ns: List<Long>): String {
++        val times = ns.sorted()
++        fun pct(p: Int) = times[(times.size * p + 99) / 100 - 1] / 1e6
++        return String.format(Locale.ROOT, "%d %.2f/%.2f ms", ns.size, pct(50), pct(95))
++    }
++
++    // Measure the first Android draw traversal after the action. The fixture draws
++    // real theme keys and engine candidates, without enabling the test IME.
++    private suspend fun frame(root: View, since: Long? = null, action: () -> Unit): Long = withContext(Dispatchers.Main) {
++        val done = CompletableDeferred<Long>()
++        val listener = ViewTreeObserver.OnDrawListener { done.complete(System.nanoTime()) }
++        root.viewTreeObserver.addOnDrawListener(listener)
++        try {
++            val start = since ?: System.nanoTime()
++            action()
++            root.invalidate()
++            withTimeout(3000) { done.await() - start }
++        } finally {
++            root.viewTreeObserver.removeOnDrawListener(listener)
++        }
++    }
++
++    private suspend fun RimeApi.enter(raw: String) {
++        clearComposition()
++        commits.clear()
++        for (c in raw) processKey(c.code)
++    }
++
++    private suspend fun RimeApi.measure(activity: Activity, report: Bundle) {
++        val root = withContext(Dispatchers.Main) {
++            LinearLayout(activity).apply {
++                orientation = LinearLayout.VERTICAL
++                activity.setContentView(this)
++            }
++        }
++        val field = withContext(Dispatchers.Main) {
++            EditText(activity).apply {
++                showSoftInputOnFocus = false
++                root.addView(this)
++            }
++        }
++        val editor = withContext(Dispatchers.Main) { field.onCreateInputConnection(EditorInfo())!! }
++        val strip = withContext(Dispatchers.Main) {
++            TextView(activity).apply { textSize = 18f; setSingleLine(); root.addView(this) }
++        }
++        val board = withContext(Dispatchers.Main) {
++            Board(activity, schema).also { root.addView(it.view, -1, it.model.height) }
++        }
++        frame(root) {}
++        withContext(Dispatchers.Main) {
++            val letters = "qwryipasfhjlzxvbm".map { KeyEvent.KEYCODE_A + (it - 'a') }
++            val functions = listOf(KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_DEL)
++            var n = 0
++            with(board) {
++                for (a in letters + functions) for (b in letters + functions) {
++                    if (a in functions && b in functions) continue
++                    for (reverse in listOf(false, true)) {
++                        actions.clear()
++                        touch.down(4, keys.getValue(a))
++                        touch.down(1, keys.getValue(b))
++                        check(keys.getValue(b).isPressed)
++                        touch.up(if (reverse) 1 else 4)
++                        touch.up(if (reverse) 4 else 1)
++                        check(actions == listOf(a, b)) { "real layout $a,$b,$reverse -> $actions" }
++                        n++
++                    }
++                }
++                val t = AppPrefs.defaultInstance().keyboard.swipeTravel.getValue().toFloat()
++                actions.clear()
++                touch.down(4, letter('w'))
++                touch.up(4, 1.1f * t)
++                check(lastCommit == "e")
++                touch.down(4, letter('w'))
++                touch.up(4, dy = -1.1f * t)
++                check(actions.last() == KeyEvent.KEYCODE_1)
++            }
++            report.putString("realKeys", "$n pairs, WE right and up")
++            val sizes = mutableListOf<String>()
++            for ((base, target) in listOf(schema to "s_yr", "zrm_17key_plain" to "p_yr", "zrm_17key_wide" to "w_yr")) {
++                val pad = if (base == schema) board else Board(activity, base)
++                with(pad) {
++                    fun exact(n: Int) = View.MeasureSpec.makeMeasureSpec(n, View.MeasureSpec.EXACTLY)
++                    view.measure(exact(model.minWidth), exact(model.height))
++                    view.layout(0, 0, model.minWidth, model.height)
++                    val h = letter('h')
++                    val j = letter('j')
++                    sizes.add("$base=${h.width}x${h.height}")
++                    actions.clear()
++                    touch.down(4, letter('a'))
++                    touch.down(1, h, h.width / 2f - 2)
++                    touch.move(1, .23f * h.width)
++                    touch.move(1, 0f, dt = 24)
++                    check(j.isPressed && !h.isPressed)
++                    touch.up(1); touch.up(4)
++                    check(actions == listOf(KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_J))
++                    check(view.updateSpellingRow(base, target)) { "layout: $base" }
++                    val reference = Keyboard(activity, theme, theme.presetKeyboards.getValue(target))
++                    actions.clear()
++                    touch.down(4, view.getChildAt(0)); touch.up(4)
++                    check(actions.single() == reference.keys.first().code)
++                    check(model.keys.first().getLabel() == reference.keys.first().getLabel())
++                    check(view.updateSpellingRow(target, base))
++                    check(view.getChildAt(model.keys.first { it.code == KeyEvent.KEYCODE_H }.index) === h)
++                    check(!view.updateSpellingRow(base, if (base == schema) "w_yr" else "s_yr"))
++                }
++            }
++            report.putString("keyPixels", sizes.joinToString())
++        }
++        suspend fun overlap(code: Int) {
++            withContext(Dispatchers.Main) {
++                with(board) {
++                    actions.clear()
++                    touch.down(4, keys.getValue(code))
++                    touch.down(1, letter('w'))
++                    touch.up(1)
++                    check(actions.isEmpty())
++                    touch.up(4)
++                    check(actions == listOf(code, KeyEvent.KEYCODE_W)) { "overlap $actions" }
++                }
++            }
++            for (k in board.actions) processKey(when (k) {
++                KeyEvent.KEYCODE_SPACE -> 32
++                KeyEvent.KEYCODE_DEL -> 0xff08
++                else -> 'w'.code
++            })
++        }
++        enter("ywhv")
++        val first = candidates.first().text
++        overlap(KeyEvent.KEYCODE_SPACE)
++        check(commits.toString() == first && getRawInput() == "w")
++        withContext(Dispatchers.Main) {
++            editor.commitText(commits, 1)
++            check(field.text.toString() == first)
++        }
++        enter("ywhv")
++        overlap(KeyEvent.KEYCODE_DEL)
++        check(getRawInput() == "ywhw" && commits.isEmpty())
++        enter("ywhv")
++        processKey(0xffc3) // F6 locks the second reading of YU WE.
++        check('_' in getRawInput()) { "no locked syllable" }
++        overlap(KeyEvent.KEYCODE_DEL)
++        check(getRawInput() == "ywhvw" && commits.isEmpty()) { "lock undo" }
++        enter("ywhvvyyi")
++        val short = candidates.indexOfFirst { it.text.length == 2 }
++        check(short >= 0 && selectCandidate(short, false) && getRawInput().isNotEmpty())
++        overlap(KeyEvent.KEYCODE_DEL)
++        check(getRawInput() == "ywhvvyyiw" && commits.isEmpty()) { "segment undo" }
++        withContext(Dispatchers.Main) { check(field.text.toString() == first) }
++        report.putString("composition", "PASS space, delete, locked syllable, selected segment")
++
++        // Freeze the serial key queue for one task, as during a costly translation.
++        // The old direct commit reaches the editor before the queued space.
++        val comma = board.model.keys.first { it.click?.commit == "，" }.click!!.commit
++        enter("ywhv")
++        withContext(Dispatchers.Main) { field.setText("") }
++        coroutineScope {
++            val gate = CompletableDeferred<Unit>()
++            val prior = launch {
++                gate.await()
++                processKey(32)
++                withContext(Dispatchers.Main) { editor.commitText(commits.toString(), 1) }
++            }
++            val next = launch {
++                prior.join()
++                finishBeforePunctuation({ true }) { editor.commitText(comma, 1) }
++            }
++            gate.complete(Unit)
++            next.join()
++        }
++        withContext(Dispatchers.Main) { check(field.text.toString() == first + comma) }
++        enter("ywhv")
++        finishBeforePunctuation({ true }) {
++            check(commits.toString() == first)
++            editor.commitText(commits.toString() + comma, 1)
++        }
++        check(getRawInput().isEmpty())
++        withContext(Dispatchers.Main) { check(field.text.toString() == (first + comma).repeat(2)) }
++        finishBeforePunctuation({ false }) { error("stale connection") }
++        report.putString("punctuation", "PASS ordered, stale editor skipped")
++        val downDraw = mutableListOf<Long>()
++        val build = mutableListOf<Long>()
++        val cacheHit = mutableListOf<Long>()
++        val seen = mutableSetOf(schema, "s_yr")
++        val rowChange = mutableListOf<Long>()
++        val fullBuild = mutableListOf<Long>()
++        var active = schema
++        val body = board.letter('w')
++
++        val firsts = mutableMapOf<String, String>()
++        var changed = 0
++        var total = 0
++        val counts = mutableMapOf<String, Int>()
++        for (round in 0 until 6) {
++            for (mode in listOf(0, 1, 2, 3).let { if (round % 2 == 0) it else it.reversed() }) {
++                val live = mode and 1 != 0
++                val reorder = mode and 2 != 0
++                val name = (if (live) "live" else "fast") + (if (reorder) "+sort" else "-sort")
++                setRuntimeOption("auto_syl_bar", live)
++                setRuntimeOption(bypass, !reorder)
++                for (word in words) {
++                    enter(word.dropLast(1))
++                    val id = if (live && layout.startsWith("s_")) layout else schema
++                    val current = withContext(Dispatchers.Main) {
++                        val start = System.nanoTime()
++                        if (active != id) {
++                            check(board.view.updateSpellingRow(active, id)) { "cannot update $active -> $id" }
++                            val elapsed = System.nanoTime() - start
++                            rowChange.add(elapsed)
++                            (if (seen.add(id)) build else cacheHit).add(elapsed)
++                            active = id
++                            check(board.view.getChildAt(board.model.keys.first { it.code == KeyEvent.KEYCODE_W }.index) === body)
++                            val row = board.model.keys.takeWhile { it.row == 0 }.map { it.getLabel() to it.code }
++                            val baseline = System.nanoTime()
++                            val reference = Board(activity, id)
++                            fullBuild.add(System.nanoTime() - baseline)
++                            val full = reference.model.keys.takeWhile { it.row == 0 }.map { it.getLabel() to it.code }
++                            check(row == full) { "mismatched label or binding: $id" }
++                        }
++                        board
++                    }
++                    frame(root) { strip.text = "" }
++                    val last = word.last()
++                    downDraw.add(frame(root) {
++                        current.actions.clear()
++                        current.touch.down(1, current.letter(last))
++                    })
++                    val confirmed = withContext(Dispatchers.Main) {
++                        current.touch.up(1)
++                        check(current.actions.single() == KeyEvent.KEYCODE_A + (last - 'a'))
++                        System.nanoTime()
++                    }
++                    processKey(last.code)
++                    val ready = System.nanoTime()
++                    val texts = candidates.take(5).map { it.text }
++                    check(texts.isNotEmpty())
++                    val draw = frame(root, confirmed) { strip.text = texts.joinToString("  ") }
++                    draws.getOrPut(name) { mutableListOf() }.add(draw)
++                    engine.getOrPut(name) { mutableListOf() }.add(ready - confirmed)
++                    if (texts.any { it.length == 1 && it[0] in '\u4e00'..'\u9fff' }) {
++                        counts[name] = (counts[name] ?: 0) + 1
++                    }
++                    if (firsts.getOrPut(word) { texts.first() } != texts.first()) changed++
++                    total++
++                }
++            }
++        }
++        report.putString("fullBuild", summary(fullBuild))
++        report.putString("rowChange", summary(rowChange))
++        report.putString("touchToDraw", summary(downDraw))
++        report.putString("layout", "first " + summary(build) + " repeat " + summary(cacheHit))
++        report.putString("first", "changes=$changed/$total")
++        for ((mode, samples) in draws) {
++            report.putString(mode, "draw " + summary(samples) + " engine " + summary(engine.getValue(mode)) +
++                " single=" + (counts[mode] ?: 0))
++        }
++    }
++    private val draws = mutableMapOf<String, MutableList<Long>>()
++    private val engine = mutableMapOf<String, MutableList<Long>>()
++}
+diff --git a/app/src/androidTest/java/com/osfans/trime/TypingRegression.kt b/app/src/androidTest/java/com/osfans/trime/TypingRegression.kt
+new file mode 100644
+index 0000000..ce1f087
+--- /dev/null
++++ b/app/src/androidTest/java/com/osfans/trime/TypingRegression.kt
+@@ -0,0 +1,258 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++package com.osfans.trime
++
++import android.app.Instrumentation
++import android.content.Context
++import android.os.Bundle
++import android.os.SystemClock
++import android.view.InputDevice
++import android.view.KeyEvent
++import android.view.MotionEvent
++import android.view.View
++import android.widget.FrameLayout
++import androidx.lifecycle.Lifecycle
++import androidx.lifecycle.LifecycleOwner
++import androidx.lifecycle.LifecycleRegistry
++import androidx.lifecycle.setViewTreeLifecycleOwner
++import com.osfans.trime.data.prefs.AppPrefs
++import com.osfans.trime.ime.keyboard.GestureFrame
++import com.osfans.trime.ime.keyboard.KeyBehavior
++
++/** Split real MotionEvents; keep pointer ids independent of the pointer array indices. */
++internal class Fingers(private val row: FrameLayout) {
++    private val points = linkedMapOf<Int, MotionEvent.PointerCoords>()
++    private var start = 0L
++    private var now = 0L
++
++    private fun send(action: Int, id: Int, dt: Long = 8) {
++        if (action == MotionEvent.ACTION_DOWN) {
++            start = SystemClock.uptimeMillis()
++            now = start
++        } else now += dt
++        val ids = points.keys.toList()
++        val props = Array(ids.size) { i -> MotionEvent.PointerProperties().apply {
++            this.id = ids[i]
++            toolType = MotionEvent.TOOL_TYPE_FINGER
++        } }
++        val masked = if (action == MotionEvent.ACTION_POINTER_DOWN || action == MotionEvent.ACTION_POINTER_UP)
++            action or (ids.indexOf(id) shl MotionEvent.ACTION_POINTER_INDEX_SHIFT) else action
++        val ev = MotionEvent.obtain(start, now, masked, ids.size, props, points.values.toTypedArray(),
++            0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
++        try { check(row.dispatchTouchEvent(ev)) } finally { ev.recycle() }
++    }
++
++    fun down(id: Int, key: View, dx: Float = 0f, dy: Float = 0f) {
++        points[id] = MotionEvent.PointerCoords().apply {
++            x = key.x + key.width / 2f + dx
++            y = key.y + key.height / 2f + dy
++            pressure = 1f
++            size = 1f
++        }
++        send(if (points.size == 1) MotionEvent.ACTION_DOWN else MotionEvent.ACTION_POINTER_DOWN, id)
++    }
++
++    fun move(id: Int, dx: Float, dy: Float = 0f, dt: Long = 8) {
++        points.getValue(id).apply { x += dx; y += dy }
++        send(MotionEvent.ACTION_MOVE, id, dt)
++    }
++
++    fun up(id: Int, dx: Float = 0f, dy: Float = 0f) {
++        points.getValue(id).apply { x += dx; y += dy }
++        send(if (points.size == 1) MotionEvent.ACTION_UP else MotionEvent.ACTION_POINTER_UP, id)
++        points.remove(id)
++    }
++
++    fun cancel() {
++        send(MotionEvent.ACTION_CANCEL, points.keys.first())
++        points.clear()
++    }
++}
++
++internal class TestOwner : LifecycleOwner {
++    override val lifecycle = LifecycleRegistry(this).apply { currentState = Lifecycle.State.RESUMED }
++}
++
++object TypingRegression {
++    private const val letters = "qwryipasfhjlzxvbm"
++    private val prefs get() = AppPrefs.defaultInstance().keyboard
++
++    // The 17-key space has a voice hold and Left/Right swipes. BackSpace repeats.
++    private class Pad(context: Context, width: Int, cols: Int, val height: Int) {
++        val row = FrameLayout(context)
++        val touch = Fingers(row)
++        val keys = mutableMapOf<Char, GestureFrame>()
++        val out = StringBuilder()
++        val owner = TestOwner()
++        val w = width / cols
++        val t = prefs.swipeTravel.getValue().toFloat()
++        var emit: (Char) -> Unit = { out.append(it) }
++
++        init {
++            val seq = GestureFrame.TypingSequence()
++            row.setViewTreeLifecycleOwner(owner)
++            row.isMotionEventSplittingEnabled = true
++            val layout = if (cols == 6) "qwryipasfhjlzxvbm< " else "qwr123yipasf456hjlzxv789bm< "
++            layout.forEachIndexed { i, c ->
++                val key = GestureFrame(context).apply {
++                    typingSequence = seq
++                    hasLongPress = c == ' '
++                    isRepeatable = c == '<'
++                    configureTyping(when (c) {
++                        ' ' -> KeyEvent.KEYCODE_SPACE
++                        '<' -> KeyEvent.KEYCODE_DEL
++                        in '0'..'9' -> KeyEvent.KEYCODE_0 + (c - '0')
++                        else -> KeyEvent.KEYCODE_A + (c - 'a')
++                    })
++                    onLongClick = { emit('V') }
++                    onRelease = { b, long ->
++                        when {
++                            long && isRepeatable -> emit('<')
++                            long -> Unit
++                            b == KeyBehavior.CLICK -> emit(c)
++                            b == KeyBehavior.SWIPE_UP -> emit('1')
++                            b == KeyBehavior.SWIPE_RIGHT -> emit(if (c == ' ') '>' else if (c == 'w') 'e' else 'R')
++                            else -> emit('?')
++                        }
++                    }
++                    translationX = (i % cols * w).toFloat()
++                    translationY = (i / cols * this@Pad.height).toFloat()
++                }
++                keys[c] = key
++                row.addView(key, FrameLayout.LayoutParams(if (c == ' ') 2 * w else w, height))
++            }
++            fun exact(n: Int) = View.MeasureSpec.makeMeasureSpec(n, View.MeasureSpec.EXACTLY)
++            row.measure(exact(width), exact(height * 4))
++            row.layout(0, 0, width, height * 4)
++        }
++
++        fun down(id: Int, c: Char, dx: Float = 0f) = touch.down(id, keys.getValue(c), dx)
++        fun tap(c: Char) { down(1, c); touch.up(1) }
++        fun result(): String = out.toString().also { out.clear() }
++    }
++
++    @JvmStatic
++    fun run(instrument: Instrumentation, result: Bundle) {
++        check(instrument.targetContext.packageName.endsWith(".typingtest"))
++        check(prefs.swipeVelocity.getValue() == 0 && prefs.swipeTravel.getValue() > 0)
++        val totals = mutableMapOf<String, Int>()
++        val fails = mutableListOf<String>()
++        fun test(group: String, name: String, ok: Boolean) {
++            totals[group] = (totals[group] ?: 0) + 1
++            if (!ok) fails.add("$group/$name")
++        }
++        fun main(block: () -> Unit) {
++            var error: Throwable? = null
++            instrument.runOnMainSync { try { block() } catch (e: Throwable) { error = e } }
++            error?.let { throw it }
++        }
++        lateinit var pad: Pad
++        main {
++            pad = Pad(instrument.targetContext, 1080, 6, 144)
++            with(pad) {
++                fun pair(a: Char, b: Char, reverse: Boolean, group: String) {
++                    down(4, a)
++                    down(1, b)
++                    val early = out.toString() == if (a.isLetter()) a.toString() else ""
++                    val lit = keys.getValue(b).isPressed
++                    touch.up(if (reverse) 1 else 4)
++                    touch.up(if (reverse) 4 else 1)
++                    val actual = result()
++                    test(group, "$a$b$reverse=$actual,$early,$lit", actual == "$a$b" && early && lit)
++                }
++                for (a in letters) for (r in listOf(false, true)) {
++                    for (b in letters) pair(a, b, r, "letters")
++                    for (f in " <") {
++                        pair(f, a, r, "function")
++                        pair(a, f, r, "function")
++                    }
++                }
++                down(4, ' '); tap('w'); tap('h')
++                val held = out.isEmpty()
++                touch.up(4)
++                test("extra", "two", result() == " wh" && held)
++                down(4, ' '); tap('w'); touch.cancel(); tap('v')
++                test("extra", "cancel", result() == "v")
++                down(4, '<'); down(1, 'w'); touch.cancel(); tap('a')
++                test("extra", "cancelBoth", result() == "a")
++                down(4, ' '); down(1, 'w'); touch.up(4, 1.1f * t); touch.up(1)
++                test("extra", "cursorFirst", result() == ">")
++                down(4, ' '); tap('w'); touch.up(4, 1.1f * t)
++                test("extra", "cursor", result() == ">")
++                fun swipe(name: String, mid: Float?, end: Float, want: String, dy: Float = 0f) {
++                    down(4, 'w')
++                    if (mid != null) touch.move(4, mid * t)
++                    touch.up(4, (end - (mid ?: 0f)) * t, dy * t)
++                    test("swipe", name, result() == want)
++                }
++                swipe("move", 1.1f, 1.1f, "e")
++                swipe("last", .9f, 1.1f, "e")
++                swipe("direct", null, 1.1f, "e")
++                swipe("up", null, 0f, "1", -1.1f)
++                swipe("diagonal", null, 1.2f, "1", -1.4f)
++                swipe("near", 1.1f, .94f, "e")
++                swipe("return", 1.1f, .5f, "w")
++                down(4, 'w'); touch.move(4, 1.1f * t); down(1, 'h')
++                touch.up(4, -1.1f * t); touch.up(1)
++                test("swipe", "before", result() == "eh")
++                down(4, 'w'); down(1, 'h'); touch.up(4, 1.1f * t); touch.up(1)
++                test("swipe", "after", result() == "wh")
++                down(4, 'w'); touch.move(4, 1.1f * t); touch.cancel()
++                test("swipe", "cancel", result().isEmpty())
++            }
++            for ((width, cols, h) in listOf(Triple(1080, 6, 144), Triple(2160, 6, 144), Triple(2160, 9, 132))) {
++                with(Pad(instrument.targetContext, width, cols, h)) {
++                    fun seam(c: Char, d: Float, start: Float, expected: String, lit: Char = c) {
++                        down(4, 'a'); down(1, c, start)
++                        touch.move(1, d); touch.move(1, 0f, dt = 24)
++                        val high = keys.getValue(lit).isPressed && (lit == c || !keys.getValue(c).isPressed)
++                        touch.up(1); touch.up(4)
++                        test(if (lit == c) "guard" else "seam", "$width-$cols-$expected", result() == expected && high)
++                    }
++                    val edge = w / 2f - 2f
++                    seam('h', .21f * w, edge, "aj", 'j')
++                    seam('j', -.21f * w, -edge, "ah", 'h')
++                    seam('h', .22f * w, 0f, "ah")
++                    seam('h', 4f, edge, "ah")
++                    seam('w', t * 1.1f, edge, "ae")
++                    seam('m', .21f * w, edge, "am")
++                    seam('<', -.21f * w, -edge, "a<")
++                    down(4, 'h', edge)
++                    touch.move(4, .21f * w); touch.move(4, 0f, dt = 24)
++                    touch.up(4)
++                    test("guard", "primary", result() == "h")
++                    down(4, 'a'); down(1, 'h', edge)
++                    touch.move(1, .21f * w); touch.move(1, -.21f * w, dt = 6)
++                    touch.up(1); touch.up(4)
++                    test("guard", "brief", result() == "ah")
++                    down(4, 'a'); down(1, 'w', edge)
++                    touch.move(1, .21f * w); touch.move(1, 0f, dt = 24)
++                    touch.up(1, 1.1f * t - .21f * w); touch.up(4)
++                    test("guard", "swipeAfterCorrection", result() == "ae")
++                    down(4, 'a'); down(1, 'h', edge)
++                    touch.move(1, .21f * w); touch.move(1, 0f, dt = 24)
++                    touch.cancel(); tap('v')
++                    test("extra", "correctedCancel", result() == "av" && keys.values.none { it.isPressed })
++                    if (cols == 9) {
++                        seam('6', .21f * w, edge, "a6")
++                        seam('h', -.21f * w, -edge, "ah")
++                    }
++                    owner.lifecycle.currentState = Lifecycle.State.DESTROYED
++                }
++            }
++        }
++        for (f in " <") {
++            main { pad.down(4, f); pad.tap('w') }
++            SystemClock.sleep((prefs.longPressTimeout.getValue() + prefs.repeatInterval.getValue() * 4).toLong())
++            main {
++                val before = pad.out.toString()
++                pad.touch.up(4, pad.t * 1.1f)
++                test("hold", f.toString(), if (f == ' ') pad.result() == "V"
++                    else pad.result() == before + "w" && before.length >= 2 && before.all { it == '<' })
++            }
++        }
++        main { pad.owner.lifecycle.currentState = Lifecycle.State.DESTROYED }
++        result.putString("typing", "tested=$totals failures=" + fails.groupingBy { it.substringBefore('/') }.eachCount() +
++            " " + fails.filterNot { it.startsWith("function/") }.take(20))
++        check(fails.isEmpty()) { "${fails.size} failed" }
++    }
++}
 diff --git a/app/src/androidTest/java/com/osfans/trime/TypingSmoke.kt b/app/src/androidTest/java/com/osfans/trime/TypingSmoke.kt
 new file mode 100644
-index 0000000..e41cbf5
+index 0000000..2e897a4
 --- /dev/null
 +++ b/app/src/androidTest/java/com/osfans/trime/TypingSmoke.kt
-@@ -0,0 +1,100 @@
+@@ -0,0 +1,101 @@
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +package com.osfans.trime
 +
 +import android.content.Context
 +import android.os.SystemClock
 +import android.view.InputDevice
++import android.view.KeyEvent
 +import android.view.MotionEvent
 +import android.view.View
 +import android.widget.FrameLayout
@@ -172,7 +837,7 @@ index 0000000..e41cbf5
 +        keys.forEachIndexed { index, letter ->
 +            val key = GestureFrame(context).apply {
 +                typingSequence = sequence
-+                isTypingKey = true
++                configureTyping(KeyEvent.KEYCODE_A + (letter - 'a'))
 +                onRelease = { behavior, _ ->
 +                    actual.append(if (behavior == KeyBehavior.CLICK) letter else '>')
 +                }
@@ -250,10 +915,10 @@ index 0000000..e41cbf5
 +}
 diff --git a/app/src/androidTest/java/com/osfans/trime/VoicePreviewSmoke.java b/app/src/androidTest/java/com/osfans/trime/VoicePreviewSmoke.java
 new file mode 100644
-index 0000000..514403f
+index 0000000..2f11b23
 --- /dev/null
 +++ b/app/src/androidTest/java/com/osfans/trime/VoicePreviewSmoke.java
-@@ -0,0 +1,72 @@
+@@ -0,0 +1,83 @@
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +package com.osfans.trime;
 +
@@ -267,7 +932,14 @@ index 0000000..514403f
 +import kotlin.Unit;
 +
 +public final class VoicePreviewSmoke extends Instrumentation {
-+    @Override public void onCreate(Bundle args) { super.onCreate(args); start(); }
++    private boolean typing;
++    private boolean engine;
++    @Override public void onCreate(Bundle args) {
++        super.onCreate(args);
++        typing = "true".equals(args.getString("typing"));
++        engine = "true".equals(args.getString("engine"));
++        start();
++    }
 +
 +    private void checkEditor() {
 +        EditText field = new EditText(getTargetContext());
@@ -316,8 +988,12 @@ index 0000000..514403f
 +            catch (Throwable t) { result.putString("error", t.toString()); }
 +        });
 +        if (!result.containsKey("error")) {
-+            try { SpeechProbeSmoke.run(); }
-+            catch (Throwable t) { result.putString("error", t.toString()); }
++            try {
++                SpeechProbeSmoke.run();
++                if (typing) TypingRegression.run(this, result);
++                if (engine) TypingEngine.run(this, result);
++            }
++            catch (Throwable t) { result.putString("error", android.util.Log.getStackTraceString(t)); }
 +        }
 +        if (result.containsKey("error")) finish(Activity.RESULT_CANCELED, result);
 +        else {
@@ -341,7 +1017,7 @@ index 5becadf..29a88c4 100644
 +++ b/app/src/main/AndroidManifest.xml
 @@ -7,12 +7,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
  -->
- 
+
  <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 +    <uses-permission android:name="android.permission.INTERNET" />
      <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
@@ -356,7 +1032,7 @@ index 5becadf..29a88c4 100644
 @@ -96,6 +94,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
              android:name=".link.MicPermissionActivity"
              android:exported="false" />
- 
+
 +        <activity
 +            android:name=".link.SpeechBenchmarkActivity"
 +            android:exported="false"
@@ -372,7 +1048,7 @@ index b5b8767..5be8741 100644
 @@ -236,22 +236,26 @@ class Rime :
              }
          }
- 
+
 -    private fun emitResponse(
 -        commit: (() -> CommitProto) = { getRimeCommit() },
 -    ) {
@@ -407,11 +1083,11 @@ index b5b8767..5be8741 100644
 -        handleRimeMessage(8, arrayOf(getRimeStatus()))
 +        handleRimeMessage(8, arrayOf(response.status))
      }
- 
+
      private fun handlePreedit(composition: CompositionProto) {
 @@ -377,6 +381,8 @@ class Rime :
      }
- 
+
      companion object {
 +        @Volatile var maintenanceActive = false
 +            private set
@@ -420,11 +1096,11 @@ index b5b8767..5be8741 100644
                  extraBufferCapacity = 15,
 @@ -493,7 +499,7 @@ class Rime :
          ): Array<CandidateProto>
- 
+
          @JvmStatic
 -        external fun getRimeBulkCandidates(): Array<Any>
 +        external fun getRimeResponse(pagingMode: Boolean): RimeResponse
- 
+
          @JvmStatic
          fun handleRimeMessage(
 @@ -501,6 +507,9 @@ class Rime :
@@ -442,7 +1118,7 @@ index a692403..c08b70d 100644
 --- a/app/src/main/java/com/osfans/trime/core/RimeProto.kt
 +++ b/app/src/main/java/com/osfans/trime/core/RimeProto.kt
 @@ -76,7 +76,6 @@ data class MenuProto(
- 
+
  data class ContextProto(
      val composition: CompositionProto = CompositionProto(),
 -    val menu: MenuProto = MenuProto(),
@@ -482,7 +1158,7 @@ index 7f11361..eeb8295 100644
 --- a/app/src/main/java/com/osfans/trime/data/base/DataManager.kt
 +++ b/app/src/main/java/com/osfans/trime/data/base/DataManager.kt
 @@ -6,7 +6,6 @@ package com.osfans.trime.data.base
- 
+
  import android.content.res.AssetManager
  import android.os.Build
 -import android.os.Environment
@@ -490,31 +1166,31 @@ index 7f11361..eeb8295 100644
  import com.osfans.trime.util.FileUtils
  import com.osfans.trime.util.ResourceUtils
 @@ -22,12 +21,6 @@ object DataManager {
- 
+
      private const val DATA_CHECKSUMS_NAME = "checksums.json"
- 
+
 -    private const val SCHEMA_LIST_CUSTOM_PATCH = """
 -      patch:
 -        schema_list:
 -          - schema: luna_pinyin
 -          - schema: luna_pinyin_simp
 -    """
- 
+
      private val lock = ReentrantLock()
- 
+
 @@ -52,7 +45,7 @@ object DataManager {
- 
+
      private val prefs by lazy { AppPrefs.defaultInstance() }
- 
+
 -    val defaultDataDir = File(Environment.getExternalStorageDirectory(), "rime")
 +    val defaultDataDir = File(appContext.getExternalFilesDir(null) ?: appContext.filesDir, "rime")
- 
+
      val sharedDataDir = File(appContext.getExternalFilesDir(null), "shared").also { it.mkdirs() }
- 
+
 @@ -105,11 +98,15 @@ object DataManager {
- 
+
          ResourceUtils.copyFile(DATA_CHECKSUMS_NAME, dataDir.resolve(DATA_CHECKSUMS_NAME).absolutePath)
- 
+
 +        // The upstream lunar translator opens its database relative to the user directory.
 +        val lunar = userDataDir.resolve("lua/lunar.db")
 +        if (!lunar.exists()) {
@@ -528,10 +1204,10 @@ index 7f11361..eeb8295 100644
 -            }
 +            ResourceUtils.copyFile("zrm17/$DEFAULT_CUSTOM_FILE_NAME", custom.absolutePath).getOrThrow()
          }
- 
+
          Timber.d("Synced!")
 diff --git a/app/src/main/java/com/osfans/trime/data/prefs/AppPrefs.kt b/app/src/main/java/com/osfans/trime/data/prefs/AppPrefs.kt
-index a4f8641..82a1034 100644
+index a4f8641..d679ddd 100644
 --- a/app/src/main/java/com/osfans/trime/data/prefs/AppPrefs.kt
 +++ b/app/src/main/java/com/osfans/trime/data/prefs/AppPrefs.kt
 @@ -109,7 +109,7 @@ class AppPrefs(
@@ -546,7 +1222,7 @@ index a4f8641..82a1034 100644
 @@ -195,11 +195,11 @@ class AppPrefs(
              ALWAYS(R.string.always),
          }
- 
+
 -        val landscapeMode = enum(R.string.enable_landscape_mode, LANDSCAPE_MODE, LandscapeMode.NEVER)
 +        val landscapeMode = enum(R.string.enable_landscape_mode, LANDSCAPE_MODE, LandscapeMode.WIDE)
          val splitSpacePercent = int(
@@ -557,7 +1233,7 @@ index a4f8641..82a1034 100644
              0,
              200,
              "%",
-@@ -270,7 +270,7 @@ class AppPrefs(
+@@ -270,10 +270,10 @@ class AppPrefs(
          val swipeTravel = int(
              R.string.key_swipe_travel,
              SWIPE_TRAVEL,
@@ -565,11 +1241,33 @@ index a4f8641..82a1034 100644
 +            (80 * appContext.resources.displayMetrics.density).toInt().coerceIn(100, 320),
              0,
              400,
-             "dp",
+-            "dp",
++            "px",
+             10,
+             R.string.disable,
+             useMinAsDefault = true,
+@@ -285,7 +285,7 @@ class AppPrefs(
+             0,
+             0,
+             10000,
+-            "dp/s",
++            "px/s",
+             100,
+             R.string.disable,
+         )
+@@ -326,7 +326,7 @@ class AppPrefs(
+             24,
+             1,
+             100,
+-            "dp",
++            "px",
+         )
+
+         val horizontalCandidateMode = enum(R.string.horizontal_candidate_style, HORIZONTAL_CANDIDATE_MODE, CompactCandidateMode.NEVER_FILL)
 @@ -355,7 +355,7 @@ class AppPrefs(
              },
          )
- 
+
 -        val hookCtrlA = switch(R.string.hook_ctrl_a, HOOK_CTRL_A, false)
 +        val hookCtrlA = switch(R.string.hook_ctrl_a, HOOK_CTRL_A, true)
          val hookCtrlCV = switch(R.string.hook_ctrl_cv, HOOK_CTRL_CV, false)
@@ -587,13 +1285,13 @@ index f14bca5..cb764b5 100644
 +            "zrm17.trime",
              R.string.selected_theme_summary,
          )
- 
+
 diff --git a/app/src/main/java/com/osfans/trime/ime/candidates/compact/CompactCandidateDelegate.kt b/app/src/main/java/com/osfans/trime/ime/candidates/compact/CompactCandidateDelegate.kt
 index dd4bdbf..a85e4b9 100644
 --- a/app/src/main/java/com/osfans/trime/ime/candidates/compact/CompactCandidateDelegate.kt
 +++ b/app/src/main/java/com/osfans/trime/ime/candidates/compact/CompactCandidateDelegate.kt
 @@ -7,22 +7,17 @@ package com.osfans.trime.ime.candidates.compact
- 
+
  import android.content.Context
  import android.content.res.Configuration
 -import android.graphics.drawable.ShapeDrawable
@@ -625,13 +1323,13 @@ index dd4bdbf..a85e4b9 100644
 +import kotlinx.coroutines.withContext
  import splitties.views.dsl.recyclerview.recyclerView
 -import kotlin.math.max
- 
+
  class CompactCandidateDelegate : InputBroadcastReceiver {
      private val di = InputDependencyManager.getInstance().di
 @@ -55,17 +50,8 @@ class CompactCandidateDelegate : InputBroadcastReceiver {
          }
      }
- 
+
 -    private var layoutMinWidth = 0
 -    private var layoutFlexGrow = 0f
 -
@@ -645,13 +1343,13 @@ index dd4bdbf..a85e4b9 100644
 -    private var secondLayoutPassDone = false
 +    private var revision = 0
 +    private var loading = false
- 
+
      private val _unrolledCandidateOffset =
          MutableSharedFlow<Int>(
 @@ -101,100 +87,65 @@ class CompactCandidateDelegate : InputBroadcastReceiver {
          }
      }
- 
+
 -    fun updateLayoutParams(minWidth: Int, flexGrow: Float) {
 -        layoutMinWidth = minWidth
 -        layoutFlexGrow = flexGrow
@@ -693,7 +1391,7 @@ index dd4bdbf..a85e4b9 100644
              }
          }
      }
- 
+
 -    private val separatorDrawable by lazy {
 -        ShapeDrawable(RectShape()).apply {
 -            val spacing = theme.generalStyle.candidateSpacing
@@ -718,7 +1416,7 @@ index dd4bdbf..a85e4b9 100644
 +            }
          }
      }
- 
+
      val view by lazy {
 -        object : RecyclerView(context) {
 -            override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -742,7 +1440,7 @@ index dd4bdbf..a85e4b9 100644
 +            })
          }
      }
- 
+
      override fun onCandidateListUpdate(data: RimeMessage.CandidateListMessage.Data) {
          val (total, highlighted, candidates) = data
 -
@@ -793,7 +1491,7 @@ index 0515a8a..3fa28a6 100644
 --- a/app/src/main/java/com/osfans/trime/ime/candidates/compact/CompactCandidateViewAdapter.kt
 +++ b/app/src/main/java/com/osfans/trime/ime/candidates/compact/CompactCandidateViewAdapter.kt
 @@ -7,9 +7,8 @@ package com.osfans.trime.ime.candidates.compact
- 
+
  import android.content.Context
  import android.view.ViewGroup
 -import androidx.core.view.updateLayoutParams
@@ -805,7 +1503,7 @@ index 0515a8a..3fa28a6 100644
  import com.osfans.trime.ime.candidates.CandidateItemUi
 @@ -34,15 +33,6 @@ open class CompactCandidateViewAdapter(
          private set
- 
+
      var layoutMinWidth: Int = 0
 -        private set
 -
@@ -816,7 +1514,7 @@ index 0515a8a..3fa28a6 100644
 -        layoutMinWidth = minWidth
 -        layoutFlexGrow = flexGrow
 -    }
- 
+
      fun updateCandidates(
          data: Array<CandidateProto>,
 @@ -62,7 +52,7 @@ open class CompactCandidateViewAdapter(
@@ -839,13 +1537,31 @@ index 0515a8a..3fa28a6 100644
 +        holder.ui.root.minimumWidth = maxOf(holder.ui.root.context.dp(40), layoutMinWidth)
      }
  }
+diff --git a/app/src/main/java/com/osfans/trime/ime/core/InputView.kt b/app/src/main/java/com/osfans/trime/ime/core/InputView.kt
+index 3aa0a3f..f7831ef 100644
+--- a/app/src/main/java/com/osfans/trime/ime/core/InputView.kt
++++ b/app/src/main/java/com/osfans/trime/ime/core/InputView.kt
+@@ -273,10 +273,13 @@ class InputView(
+         return insets
+     }
+
++    internal fun cancelTouches() = keyboardWindow.cancelTouches()
++
+     fun startInput(
+         info: EditorInfo,
+         restarting: Boolean = false,
+     ) {
++        if (!restarting) cancelTouches()
+         updateEnterKeyLabel(info)
+         broadcaster.onStartInput(info)
+         if (!restarting) {
 diff --git a/app/src/main/java/com/osfans/trime/ime/core/TrimeInputMethodService.kt b/app/src/main/java/com/osfans/trime/ime/core/TrimeInputMethodService.kt
-index b02f3a9..5cece15 100644
+index b02f3a9..21fd47f 100644
 --- a/app/src/main/java/com/osfans/trime/ime/core/TrimeInputMethodService.kt
 +++ b/app/src/main/java/com/osfans/trime/ime/core/TrimeInputMethodService.kt
 @@ -352,6 +352,7 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
      }
- 
+
      override fun onWindowShown() {
 +        com.osfans.trime.worker.CloudSync.keyboardVisible = true
          super.onWindowShown()
@@ -853,7 +1569,7 @@ index b02f3a9..5cece15 100644
          // navbar foreground/background color would reset every time window shows
 @@ -359,6 +360,7 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
      }
- 
+
      override fun onWindowHidden() {
 +        com.osfans.trime.worker.CloudSync.keyboardVisible = false
          asrkbClipboardSyncBridge.windowHidden()
@@ -871,7 +1587,11 @@ index b02f3a9..5cece15 100644
          inputView?.updateSelection(newSelStart, newSelEnd)
          AsrkbSpeechClient.onEditorEvent(this)
      }
-@@ -585,6 +590,7 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
+@@ -582,9 +587,11 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
+     }
+
+     override fun onFinishInputView(finishingInput: Boolean) {
++        inputView?.cancelTouches()
          Timber.d("onFinishInputView: finishingInput=$finishingInput")
          decorLocationUpdated = false
          inputDeviceManager.onFinishInputView()
@@ -879,63 +1599,240 @@ index b02f3a9..5cece15 100644
          currentInputConnection?.apply {
              finishComposingText()
              monitorCursorAnchor(false)
-@@ -601,6 +607,8 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
+@@ -601,6 +608,8 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
          super.onFinishInput()
      }
- 
+
 +    internal fun hasInlineComposition() = composingText.isNotEmpty()
 +
      fun commitText(text: String) {
          val ic = currentInputConnection ?: return
- 
+
+diff --git a/app/src/main/java/com/osfans/trime/ime/keyboard/CommonKeyboardActionListener.kt b/app/src/main/java/com/osfans/trime/ime/keyboard/CommonKeyboardActionListener.kt
+index 3a98b2e..5d6a4c9 100644
+--- a/app/src/main/java/com/osfans/trime/ime/keyboard/CommonKeyboardActionListener.kt
++++ b/app/src/main/java/com/osfans/trime/ime/keyboard/CommonKeyboardActionListener.kt
+@@ -43,12 +43,22 @@ import com.osfans.trime.util.buildIntentFromArgument
+ import com.osfans.trime.util.customFormatDateTime
+ import com.osfans.trime.util.isAsciiPrintable
+ import com.osfans.trime.util.toast
++import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.launch
++import kotlinx.coroutines.withContext
+ import org.kodein.di.instance
+ import splitties.systemservices.clipboardManager
+ import splitties.systemservices.inputMethodManager
+ import timber.log.Timber
+
++// Chinese punctuation must follow previously submitted letters and selection.
++// Literal English swipes deliberately leave the composition open.
++internal suspend fun RimeApi.finishBeforePunctuation(isCurrent: () -> Boolean, send: () -> Unit) {
++    if (!withContext(Dispatchers.Main) { isCurrent() }) return
++    if (getRawInput().isNotEmpty()) commitComposition()
++    withContext(Dispatchers.Main) { if (isCurrent()) send() }
++}
++
+ class CommonKeyboardActionListener {
+     private val di = InputDependencyManager.getInstance().di
+
+@@ -138,7 +148,17 @@ class CommonKeyboardActionListener {
+             override fun onAction(action: KeyAction) {
+                 val shouldHandle = when {
+                     action.commit.isNotEmpty() -> {
+-                        service.commitText(action.commit)
++                        val text = action.commit
++                        if (text.length == 1 && text[0] in "，。？！；：、") {
++                            val editor = service.currentInputConnection ?: return
++                            service.postRimeJob {
++                                finishBeforePunctuation({ service.currentInputConnection === editor }) {
++                                    service.commitText(text)
++                                }
++                            }
++                        } else {
++                            service.commitText(text)
++                        }
+                         false
+                     }
+                     KeyboardSwitcher.currentKeyboard.let { keyboard ->
 diff --git a/app/src/main/java/com/osfans/trime/ime/keyboard/GestureFrame.kt b/app/src/main/java/com/osfans/trime/ime/keyboard/GestureFrame.kt
-index d767a0e..b40ef49 100644
+index d767a0e..811cd91 100644
 --- a/app/src/main/java/com/osfans/trime/ime/keyboard/GestureFrame.kt
 +++ b/app/src/main/java/com/osfans/trime/ime/keyboard/GestureFrame.kt
-@@ -21,6 +21,35 @@ import kotlin.math.floor
- 
+@@ -8,6 +8,7 @@ package com.osfans.trime.ime.keyboard
+ import android.annotation.SuppressLint
+ import android.content.Context
+ import android.os.SystemClock
++import android.view.KeyEvent
+ import android.view.MotionEvent
+ import android.widget.FrameLayout
+ import androidx.lifecycle.findViewTreeLifecycleOwner
+@@ -21,6 +22,153 @@ import kotlin.math.floor
+
  open class GestureFrame(context: Context) : FrameLayout(context) {
- 
-+    // Only plain typing keys opt in. Android delivers two fingers on one child as
-+    // POINTER_DOWN/UP, while different children receive split DOWN/UP sequences.
+
++    // Each keyboard owns one sequence. Split events on different children still share
++    // pointer ids. Resolve letters on the next DOWN, but never guess a space/delete.
 +    internal class TypingSequence {
++        private var pointers = 0
 +        private var pending: GestureFrame? = null
++        private var held: GestureFrame? = null
++        private val deferred = ArrayDeque<Pair<GestureFrame, KeyBehavior>>()
 +
-+        fun press(key: GestureFrame) {
-+            pending?.resolveTypingPress()
++        fun press(key: GestureFrame, id: Int): Boolean {
++            val secondary = pointers != 0
++            pointers = pointers or (1 shl id)
++            pending?.finishTyping()
 +            pending = key.takeIf { it.isTypingKey }
++            if (key.ordersLetters && held == null) held = key
++            return secondary
 +        }
 +
-+        fun release(key: GestureFrame) {
-+            if (pending === key) pending = null
++        fun lift(id: Int) {
++            pointers = pointers and (1 shl id).inv()
++        }
++
++        fun type(key: GestureFrame, action: KeyBehavior) {
++            pending = null
++            val barrier = held
++            when {
++                barrier == null -> key.dispatchBehavior(action, false)
++                barrier.isLongPressed && !barrier.isRepeatable -> Unit
++                else -> deferred.addLast(key to action)
++            }
++        }
++
++        fun finish(key: GestureFrame, send: Boolean) {
++            if (held !== key) return
++            held = null
++            if (send) {
++                while (deferred.isNotEmpty()) {
++                    val (target, action) = deferred.removeFirst()
++                    target.dispatchBehavior(action, false)
++                }
++            } else {
++                // A voice hold or a cursor/layout gesture owns this chord.
++                deferred.clear()
++                pending?.finishTyping(cancel = true)
++                pending = null
++            }
++        }
++
++        fun cancel() {
++            pointers = 0
++            held = null
++            pending = null
++            deferred.clear()
 +        }
 +    }
 +
 +    internal var typingSequence: TypingSequence? = null
 +    internal var isTypingKey = false
++        private set
++    private var letter = false
++    private var ordersLetters = false
 +    private var typingPointer = MotionEvent.INVALID_POINTER_ID
++    internal var onTypingEnd: (() -> Unit)? = null
++    internal var onHighlight: ((Boolean) -> Unit)? = null
 +
-+    private fun resolveTypingPress() {
++    internal fun configureKey(key: Key) {
++        isRepeatable = key.click?.isRepeatable ?: false
++        isSlideCursor = key.click?.isSlideCursor ?: false
++        isSlideDelete = key.click?.isSlideDelete ?: false
++        hasLongPress = key.hasAction(KeyBehavior.LONG_CLICK)
++        hasDouble = key.hasAction(KeyBehavior.DOUBLE_CLICK)
++        hasLazyDouble = key.hasAction(KeyBehavior.LAZY_DOUBLE_CLICK)
++        hasPopup = key.popup.isNotEmpty()
++        val code = key.click?.code ?: KeyEvent.KEYCODE_UNKNOWN
++        configureTyping(
++            code,
++            !key.hasAction(KeyBehavior.COMBO) ||
++                key.getAction(KeyBehavior.COMBO)?.modifier == (KeyEvent.META_CTRL_ON or KeyEvent.META_ALT_ON),
++        )
++    }
++
++    internal fun configureTyping(code: Int, plainCombo: Boolean = true) {
++        val simple = plainCombo && !hasDouble && !hasLazyDouble && !hasPopup
++        ordersLetters = simple && (code == KeyEvent.KEYCODE_SPACE || code == KeyEvent.KEYCODE_DEL)
++        isTypingKey = simple && !isRepeatable && !hasLongPress && !isSlideCursor && !isSlideDelete &&
++            (code in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z || code in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9)
++        letter = isTypingKey && code in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z
++    }
++
++    private fun highlight(active: Boolean) {
++        isPressed = active
++        onHighlight?.invoke(active)
++    }
++
++    private fun finishTyping(cancel: Boolean = false) {
 +        if (typingPointer == MotionEvent.INVALID_POINTER_ID) return
 +        typingPointer = MotionEvent.INVALID_POINTER_ID
 +        cancelJobs()
-+        isPressed = false
++        val target = corrected ?: this
++        target.highlight(false)
++        corrected = null
++        onTypingEnd?.invoke()
++        if (cancel) return
 +        if (vibrateOnKeyRelease) InputFeedbackManager.keyPressVibrate(this)
-+        // Preserve a swipe that crossed the threshold before the next finger landed.
-+        dispatchBehavior(if (swipeTriggered) lastSwipeBehavior else KeyBehavior.CLICK, false)
++        typingSequence?.type(target, lastSwipeBehavior) ?: target.dispatchBehavior(lastSwipeBehavior, false)
++    }
++
++    private var nearSeam = false
++    private var candidate: GestureFrame? = null
++    private var candidateSince = 0L
++    private var corrected: GestureFrame? = null
++
++    // KeyViews use translationX/Y. Compare in their common parent's coordinates.
++    // Require two samples inside the same neighbour and lock the correction once.
++    private fun considerNeighbour(x: Float, y: Float, time: Long) {
++        if (!nearSeam || corrected != null) return
++        val row = parent as? FrameLayout ?: return
++        val px = this.x + x
++        val py = this.y + y
++        var hit: GestureFrame? = null
++        if (x !in 0f..width.toFloat() || y !in 0f..height.toFloat()) {
++            for (i in 0 until row.childCount) {
++                val other = row.getChildAt(i) as? GestureFrame ?: continue
++                if (!other.letter || !other.isEnabled || other.visibility != VISIBLE) continue
++                val horizontal = (x < 0 && startX <= width * SEAM && abs(other.x + other.width - this.x) <= 1f) ||
++                    (x > width && startX >= width * (1 - SEAM) && abs(this.x + width - other.x) <= 1f)
++                val vertical = (y < 0 && startY <= height * SEAM && abs(other.y + other.height - this.y) <= 1f) ||
++                    (y > height && startY >= height * (1 - SEAM) && abs(this.y + height - other.y) <= 1f)
++                val sameRow = startY + this.y in other.y..other.y + other.height
++                val sameColumn = startX + this.x in other.x..other.x + other.width
++                if (!(horizontal && sameRow || vertical && sameColumn)) continue
++                if (px - other.x in other.width * INSET..other.width * (1 - INSET) &&
++                    py - other.y in other.height * INSET..other.height * (1 - INSET)) {
++                    hit = other
++                    break
++                }
++            }
++        }
++        if (candidate !== hit) {
++            candidate = hit
++            candidateSince = time
++        } else if (hit != null && time - candidateSince >= SETTLE_MS) {
++            corrected = hit
++            highlight(false)
++            hit.highlight(true)
++        }
 +    }
 +
      private var touchId = 0
      private var startX = 0f
      private var startY = 0f
-@@ -80,11 +109,43 @@ open class GestureFrame(context: Context) : FrameLayout(context) {
- 
+@@ -80,17 +228,58 @@ open class GestureFrame(context: Context) : FrameLayout(context) {
+
      @SuppressLint("ClickableViewAccessibility")
      override fun onTouchEvent(event: MotionEvent): Boolean {
 -        val x = event.x
 -        val y = event.y
 -        when (event.actionMasked) {
 +        var action = event.actionMasked
++        if (action == MotionEvent.ACTION_CANCEL) {
++            typingSequence?.cancel()
++        } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP) {
++            typingSequence?.lift(event.getPointerId(event.actionIndex))
++        }
 +        var index = 0
 +        if (isTypingKey) {
 +            when (action) {
@@ -946,8 +1843,6 @@ index d767a0e..b40ef49 100644
 +                MotionEvent.ACTION_DOWN -> event.actionIndex
 +                MotionEvent.ACTION_UP -> {
 +                    if (event.getPointerId(event.actionIndex) != typingPointer) return true
-+                    typingSequence?.release(this)
-+                    typingPointer = MotionEvent.INVALID_POINTER_ID
 +                    event.actionIndex
 +                }
 +                MotionEvent.ACTION_MOVE -> {
@@ -957,8 +1852,9 @@ index d767a0e..b40ef49 100644
 +                    active
 +                }
 +                MotionEvent.ACTION_CANCEL -> {
-+                    typingSequence?.release(this)
 +                    typingPointer = MotionEvent.INVALID_POINTER_ID
++                    corrected?.highlight(false)
++                    corrected = null
 +                    0
 +                }
 +                else -> return true
@@ -970,30 +1866,223 @@ index d767a0e..b40ef49 100644
              MotionEvent.ACTION_DOWN -> {
                  if (!isEnabled) return false
 +                // Resolve the previous touch before replacing this view's pointer and swipe state.
-+                typingSequence?.press(this)
++                val secondary = typingSequence?.press(this, event.getPointerId(index)) == true
++                nearSeam = secondary && letter && (
++                    minOf(x, width - x) <= width * SEAM || minOf(y, height - y) <= height * SEAM
++                )
++                candidate = null
++                corrected = null
 +                if (isTypingKey) typingPointer = event.getPointerId(index)
                  touchId = (touchId + 1) and 0xFFFF
                  val currentTouchId = touchId
                  startX = x
+                 startY = y
+                 lastX = startX
+-                startTime = SystemClock.elapsedRealtime()
++                startTime = event.eventTime
+
+                 isLongPressed = false
+                 slideActivated = false
+@@ -113,45 +302,17 @@ open class GestureFrame(context: Context) : FrameLayout(context) {
+                 if (!isEnabled) return false
+                 drawableHotspotChanged(x, y)
+
+-                val dx = x - startX
+-                val dy = y - startY
+-
+                 onMove?.invoke(x, y, isLongPressed)
+-
+-                if ((isSlideCursor || isSlideDelete) && onSlide != null && !isLongPressed && swipeTravel > 0) {
+-                    if (!slideActivated) {
+-                        if (abs(dx) >= swipeTravel) {
+-                            slideActivated = true
+-                            lastX = startX
+-                        }
+-                    }
+-
+-                    if (slideActivated) {
+-                        val step = getNStep(lastX, x, slideStepSize.toFloat())
+-                        if (step != 0) {
+-                            onSlide?.invoke(step, x, y)
+-                            lastX = x
+-                        }
+-                    }
+-                }
+-
+-                if (!isLongPressed) {
+-                    val behavior = detectSwipe(dx, dy)
+-                    if (behavior != lastSwipeBehavior) {
+-                        lastSwipeBehavior = behavior
+-                        if (behavior != KeyBehavior.CLICK) {
+-                            onSwipe?.invoke(behavior)
+-                        }
+-                    }
+-                }
+-
++                updateMotion(x, y, event.eventTime)
+                 return true
+             }
+
+             MotionEvent.ACTION_UP -> {
+-                val dx = x - startX
+-                val dy = y - startY
+-
++                updateMotion(x, y, event.eventTime)
++                if (isTypingKey) {
++                    finishTyping()
++                    return true
++                }
+                 isPressed = false
+                 if (vibrateOnKeyRelease) InputFeedbackManager.keyPressVibrate(this)
+                 cancelJobs()
+@@ -159,16 +320,20 @@ open class GestureFrame(context: Context) : FrameLayout(context) {
+                 if (slideActivated) {
+                     onSlide?.invoke(0, x, y)
+                     onCancel?.invoke()
++                    typingSequence?.finish(this, send = false)
+                     return true
+                 }
+
+                 if (isLongPressed) {
+-                    dispatchBehavior(KeyBehavior.LONG_CLICK, true)
++                    // The repeat loop already issued each delete. UP only stops it.
++                    if (!isRepeatable) dispatchBehavior(KeyBehavior.LONG_CLICK, true)
++                    typingSequence?.finish(this, send = isRepeatable)
+                     return true
+                 }
+
+-                if (swipeTriggered) {
++                if (swipeTriggered || ordersLetters) {
+                     dispatchBehavior(lastSwipeBehavior, false)
++                    typingSequence?.finish(this, send = !swipeTriggered)
+                     return true
+                 }
+
+@@ -251,12 +416,40 @@ open class GestureFrame(context: Context) : FrameLayout(context) {
+         }
+     }
+
+-    private fun detectSwipe(dx: Float, dy: Float): KeyBehavior {
++    private fun updateMotion(x: Float, y: Float, time: Long) {
++        if (isLongPressed) return
++        val dx = x - startX
++        val dy = y - startY
++        if ((isSlideCursor || isSlideDelete) && onSlide != null && swipeTravel > 0) {
++            if (abs(dx) >= swipeTravel) slideActivated = true
++            if (slideActivated) {
++                val step = getNStep(lastX, x, slideStepSize.toFloat())
++                if (step != 0) {
++                    onSlide?.invoke(step, x, y)
++                    lastX = x
++                }
++                return
++            }
++        }
++        val behavior = detectSwipe(dx, dy, time - startTime)
++        if (behavior != lastSwipeBehavior) {
++            lastSwipeBehavior = behavior
++            if (behavior != KeyBehavior.CLICK) {
++                nearSeam = false
++                corrected?.highlight(false)
++                corrected = null
++                highlight(true)
++            }
++            onSwipe?.invoke(behavior)
++        }
++        if (!swipeTriggered) considerNeighbour(x, y, time)
++    }
++
++    private fun detectSwipe(dx: Float, dy: Float, elapsed: Long): KeyBehavior {
+         val absDx = abs(dx)
+         val absDy = abs(dy)
+
+         val distance = if (absDx > absDy) absDx else absDy
+-        val elapsed = SystemClock.elapsedRealtime() - startTime
+
+         val velocity = if (elapsed > 0) {
+             (distance / elapsed) * 1000f
+@@ -264,12 +457,20 @@ open class GestureFrame(context: Context) : FrameLayout(context) {
+             0f
+         }
+
+-        val isSwipe =
+-            (swipeTravel > 0 && distance >= swipeTravel) ||
+-                (swipeVelocity > 0 && velocity >= swipeVelocity)
+-        swipeTriggered = isSwipe
++        // Enter at T. Stay in the same direction down to 80% of T, but
++        // crossing the origin must qualify as a new swipe.
++        val sameDirection = when (lastSwipeBehavior) {
++            KeyBehavior.SWIPE_RIGHT -> dx > 0 && absDx > absDy
++            KeyBehavior.SWIPE_LEFT -> dx < 0 && absDx > absDy
++            KeyBehavior.SWIPE_UP -> dy < 0 && absDy >= absDx
++            KeyBehavior.SWIPE_DOWN -> dy > 0 && absDy >= absDx
++            else -> false
++        }
++        val threshold = if (sameDirection) swipeTravel * .8f else swipeTravel.toFloat()
++        swipeTriggered = (swipeTravel > 0 && distance >= threshold) ||
++            (swipeVelocity > 0 && velocity >= swipeVelocity)
+
+-        if (!isSwipe) return KeyBehavior.CLICK
++        if (!swipeTriggered) return KeyBehavior.CLICK
+         return if (absDx > absDy) {
+             if (dx > 0) KeyBehavior.SWIPE_RIGHT else KeyBehavior.SWIPE_LEFT
+         } else {
+@@ -321,6 +522,9 @@ open class GestureFrame(context: Context) : FrameLayout(context) {
+     }
+
+     companion object {
++        private const val SEAM = .12f
++        private const val INSET = .14f
++        private const val SETTLE_MS = 16L
+         private val swipeTravel by AppPrefs.defaultInstance().keyboard.swipeTravel
+         private val swipeVelocity by AppPrefs.defaultInstance().keyboard.swipeVelocity
+         private val longPressTimeout by AppPrefs.defaultInstance().keyboard.longPressTimeout
 diff --git a/app/src/main/java/com/osfans/trime/ime/keyboard/KeyView.kt b/app/src/main/java/com/osfans/trime/ime/keyboard/KeyView.kt
-index 468141b..b3000ae 100644
+index 468141b..37fb12e 100644
 --- a/app/src/main/java/com/osfans/trime/ime/keyboard/KeyView.kt
 +++ b/app/src/main/java/com/osfans/trime/ime/keyboard/KeyView.kt
-@@ -101,6 +101,13 @@ class KeyView(
-         hasDouble = key.hasAction(KeyBehavior.DOUBLE_CLICK)
-         hasLazyDouble = key.hasAction(KeyBehavior.LAZY_DOUBLE_CLICK)
-         hasPopup = key.popup.isNotEmpty()
+@@ -31,7 +31,7 @@ import timber.log.Timber
+ @SuppressLint("ClickableViewAccessibility", "ViewConstructor")
+ class KeyView(
+     context: Context,
+-    private val key: Key,
++    private var key: Key,
+     private val keyboard: Keyboard,
+     private val keyboardView: KeyboardView,
+     private val keyboardActionListener: KeyboardActionListener,
+@@ -94,13 +94,15 @@ class KeyView(
+
+     init {
+         setWillNotDraw(false)
+-        isRepeatable = key.click?.isRepeatable ?: false
+-        isSlideCursor = key.click?.isSlideCursor ?: false
+-        isSlideDelete = key.click?.isSlideDelete ?: false
+-        hasLongPress = key.hasAction(KeyBehavior.LONG_CLICK)
+-        hasDouble = key.hasAction(KeyBehavior.DOUBLE_CLICK)
+-        hasLazyDouble = key.hasAction(KeyBehavior.LAZY_DOUBLE_CLICK)
+-        hasPopup = key.popup.isNotEmpty()
 +        typingSequence = keyboardView.typingSequence
-+        val code = key.click?.code ?: KeyEvent.KEYCODE_UNKNOWN
-+        isTypingKey = (code in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z ||
-+            code in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9) &&
-+            !isRepeatable && !hasLongPress && !hasDouble && !hasLazyDouble && !hasPopup &&
-+            !isSlideCursor && !isSlideDelete && (!key.hasAction(KeyBehavior.COMBO) ||
-+                key.getAction(KeyBehavior.COMBO)?.modifier == (KeyEvent.META_CTRL_ON or KeyEvent.META_ALT_ON))
- 
++        configureKey(key)
++        onHighlight = { active ->
++            setPressedState(active)
++            if (active) showPopupPreview() else dismissPopupPreview()
++        }
++        onTypingEnd = {
++            if (keyboard.firstPressedKeyIndex == id) keyboard.firstPressedKeyIndex = -1
++        }
+
          onPress = {
              if (keyboard.firstPressedKeyIndex == -1) keyboard.firstPressedKeyIndex = id
-@@ -132,7 +139,7 @@ class KeyView(
+@@ -111,7 +113,7 @@ class KeyView(
+
+         onRelease = { behavior, isFromLongPress ->
+             Timber.d("KeyView release: label=${key.getLabel()}, behavior=$behavior, fromLongPress=$isFromLongPress")
+-            if (isFromLongPress && asrkbVoiceHoldController.isRunning() && isAsrkbVoiceLongPressAction(key.getAction(KeyBehavior.LONG_CLICK))) {
++            if (isFromLongPress && isAsrkbVoiceLongPressAction(key.getAction(KeyBehavior.LONG_CLICK)) && asrkbVoiceHoldController.isRunning()) {
+                 asrkbVoiceHoldController.stopIfStarted()
+                 setPressedState(false)
+                 dismissPopupPreview()
+@@ -132,7 +134,7 @@ class KeyView(
                  when (behavior) {
                      KeyBehavior.CLICK -> {
                          val pressedIdx = keyboard.firstPressedKeyIndex
@@ -1002,33 +2091,244 @@ index 468141b..b3000ae 100644
                          key.getAction(actionBehavior)?.let { processKeyAction(it, actionBehavior) }
                      }
                      KeyBehavior.DOUBLE_CLICK, KeyBehavior.LAZY_DOUBLE_CLICK,
-@@ -202,6 +209,7 @@ class KeyView(
+@@ -142,10 +144,13 @@ class KeyView(
+                     else -> {}
+                 }
+
+-                setPressedState(false)
+-                dismissPopupPreview()
++                // A deferred letter may already be pressed again when emitted.
++                if (!isTypingKey) {
++                    setPressedState(false)
++                    dismissPopupPreview()
++                }
+             }
+-            if (keyboard.firstPressedKeyIndex == id) keyboard.firstPressedKeyIndex = -1
++            if (!isTypingKey && keyboard.firstPressedKeyIndex == id) keyboard.firstPressedKeyIndex = -1
          }
- 
+
+         onSwipe = { direction ->
+@@ -202,13 +207,20 @@ class KeyView(
+         }
+
          onCancel = {
 +            if (keyboard.firstPressedKeyIndex == id) keyboard.firstPressedKeyIndex = -1
              deletedTextBuffer.clear()
-             asrkbVoiceHoldController.stopIfStarted()
+-            asrkbVoiceHoldController.stopIfStarted()
++            if (isAsrkbVoiceLongPressAction(key.getAction(KeyBehavior.LONG_CLICK))) asrkbVoiceHoldController.stopIfStarted()
              setPressedState(false)
+             dismissPopupPreview()
+         }
+     }
+
++    internal fun bindSpellingKey(next: Key) {
++        key = next
++        configureKey(next)
++        invalidate()
++    }
++
+     fun setPressedState(pressed: Boolean) {
+         if (keyPressed != pressed) {
+             keyPressed = pressed
+@@ -277,6 +289,7 @@ class KeyView(
+     }
+
+     private fun dismissPopupPreview() {
++        if (!keyboardView.popupOnKeyPress && !hasPopup) return
+         popup.listener.onPopupAction(
+             PopupAction.DismissAction(id),
+         )
+diff --git a/app/src/main/java/com/osfans/trime/ime/keyboard/Keyboard.kt b/app/src/main/java/com/osfans/trime/ime/keyboard/Keyboard.kt
+index 15ef2f5..5e1b52a 100644
+--- a/app/src/main/java/com/osfans/trime/ime/keyboard/Keyboard.kt
++++ b/app/src/main/java/com/osfans/trime/ime/keyboard/Keyboard.kt
+@@ -125,7 +125,8 @@ class Keyboard(
+     val resetAsciiMode = selfConfig?.resetAsciiMode ?: true
+     var lastAsciiMode: Boolean = asciiMode
+
+-    val landscapeKeyboard: String? = selfConfig?.landscapeKeyboard
++    private var config = selfConfig
++    val landscapeKeyboard: String? get() = config?.landscapeKeyboard
+     private val preferredSplitPercent by AppPrefs.defaultInstance().keyboard.splitSpacePercent
+     private val landscapePercent =
+         intArrayOf(
+@@ -141,7 +142,7 @@ class Keyboard(
+
+     private val proximityThreshold: Int =
+         (keyWidth * SEARCH_DISTANCE).pow(2).toInt() // Square it for comparison
+-    val isLock = selfConfig?.lock ?: false // 切換程序時記憶鍵盤
++    val isLock get() = config?.lock ?: false // 切換程序時記憶鍵盤
+     val asciiKeyboard: String? = selfConfig?.asciiKeyboard // 英文鍵盤
+
+     val keyboardHeight: Int =
+@@ -156,14 +157,8 @@ class Keyboard(
+
+         if (selfConfig != null) {
+
+-            fun firstNonZero(a: Float, b: Float, c: Float): Float = if (a != 0f) {
+-                a
+-            } else if (b != 0f) {
+-                b
+-            } else {
+-                c
+-            }
+-
++            // Window metrics are constant for this layout pass.
++            val allowedWidth = this.allowedWidth
+             val keys = selfConfig.keys
+             val keyboardKeyWidth = selfConfig.width
+
+@@ -299,16 +294,7 @@ class Keyboard(
+                     continue
+                 }
+
+-                val key = Key(this, textKey)
+-
+-                key.keyTextOffsetX = firstNonZero(textKey.keyTextOffsetX, selfConfig.keyTextOffsetX, theme.generalStyle.keyTextOffsetX)
+-                key.keyTextOffsetY = firstNonZero(textKey.keyTextOffsetY, selfConfig.keyTextOffsetY, theme.generalStyle.keyTextOffsetY)
+-                key.keySymbolOffsetX = firstNonZero(textKey.keySymbolOffsetX, selfConfig.keySymbolOffsetX, theme.generalStyle.keySymbolOffsetX)
+-                key.keySymbolOffsetY = firstNonZero(textKey.keySymbolOffsetY, selfConfig.keySymbolOffsetY, theme.generalStyle.keySymbolOffsetY)
+-                key.keyHintOffsetX = firstNonZero(textKey.keyHintOffsetX, selfConfig.keyHintOffsetX, theme.generalStyle.keyHintOffsetX)
+-                key.keyHintOffsetY = firstNonZero(textKey.keyHintOffsetY, selfConfig.keyHintOffsetY, theme.generalStyle.keyHintOffsetY)
+-                key.keyPressOffsetX = firstNonZero(textKey.keyPressOffsetX, selfConfig.keyPressOffsetX, theme.generalStyle.keyPressOffsetX)
+-                key.keyPressOffsetY = firstNonZero(textKey.keyPressOffsetY, selfConfig.keyPressOffsetY, theme.generalStyle.keyPressOffsetY)
++                val key = createKey(textKey, selfConfig)
+
+                 key.x = xPos
+                 key.y = yPos
+@@ -361,6 +347,63 @@ class Keyboard(
+         }
+     }
+
++    private fun createKey(textKey: TextKeyboard.TextKey, selfConfig: TextKeyboard): Key {
++        fun firstNonZero(a: Float, b: Float, c: Float): Float = if (a != 0f) {
++            a
++        } else if (b != 0f) {
++            b
++        } else {
++            c
++        }
++
++        val key = Key(this, textKey)
++
++        key.keyTextOffsetX = firstNonZero(textKey.keyTextOffsetX, selfConfig.keyTextOffsetX, theme.generalStyle.keyTextOffsetX)
++        key.keyTextOffsetY = firstNonZero(textKey.keyTextOffsetY, selfConfig.keyTextOffsetY, theme.generalStyle.keyTextOffsetY)
++        key.keySymbolOffsetX = firstNonZero(textKey.keySymbolOffsetX, selfConfig.keySymbolOffsetX, theme.generalStyle.keySymbolOffsetX)
++        key.keySymbolOffsetY = firstNonZero(textKey.keySymbolOffsetY, selfConfig.keySymbolOffsetY, theme.generalStyle.keySymbolOffsetY)
++        key.keyHintOffsetX = firstNonZero(textKey.keyHintOffsetX, selfConfig.keyHintOffsetX, theme.generalStyle.keyHintOffsetX)
++        key.keyHintOffsetY = firstNonZero(textKey.keyHintOffsetY, selfConfig.keyHintOffsetY, theme.generalStyle.keyHintOffsetY)
++        key.keyPressOffsetX = firstNonZero(textKey.keyPressOffsetX, selfConfig.keyPressOffsetX, theme.generalStyle.keyPressOffsetX)
++        key.keyPressOffsetY = firstNonZero(textKey.keyPressOffsetY, selfConfig.keyPressOffsetY, theme.generalStyle.keyPressOffsetY)
++
++        return key
++    }
++
++    // Only the generated 17-key spelling rows are interchangeable. Any change
++    // in geometry or in the rest of a custom layout needs normal reconstruction.
++    internal fun replaceSpellingRow(next: TextKeyboard): Int {
++        val old = config ?: return 0
++        val count = mKeys.indexOfFirst { it.row != 0 }
++        if (count !in 6..7 || old.keys.size != mKeys.size || next.keys.size != mKeys.size) return 0
++        if (old.copy(name = next.name, author = next.author, lock = next.lock,
++                landscapeKeyboard = next.landscapeKeyboard, keys = next.keys) != next) return 0
++        for (i in mKeys.indices) {
++            val a = old.keys[i]
++            val b = next.keys[i]
++            if (i >= count && a != b) return 0
++            if (a.width != b.width || a.height != b.height || b.click.isEmpty()) return 0
++        }
++        appearanceStateKeys.removeAll { it.row == 0 }
++        repeat(count) { i ->
++            val slot = mKeys[i]
++            mKeys[i] = createKey(next.keys[i], next).apply {
++                index = i
++                row = 0
++                column = slot.column
++                x = slot.x
++                y = slot.y
++                width = slot.width
++                height = slot.height
++                edgeFlags = slot.edgeFlags
++                extraWidthLeft = slot.extraWidthLeft
++                extraWidthRight = slot.extraWidthRight
++            }
++        }
++        config = next
++        return count
++    }
++
+     private fun getKeyboardHeightFromTheme(theme: Theme): Int {
+         var keyboardHeight = theme.generalStyle.keyboardHeight
+         if (context.isLandscapeMode()) {
 diff --git a/app/src/main/java/com/osfans/trime/ime/keyboard/KeyboardView.kt b/app/src/main/java/com/osfans/trime/ime/keyboard/KeyboardView.kt
-index 1ba3f0c..b409217 100644
+index 1ba3f0c..c36c4d2 100644
 --- a/app/src/main/java/com/osfans/trime/ime/keyboard/KeyboardView.kt
 +++ b/app/src/main/java/com/osfans/trime/ime/keyboard/KeyboardView.kt
-@@ -41,6 +41,7 @@ class KeyboardView(
+@@ -19,7 +19,6 @@ import androidx.transition.TransitionSet
+ import com.osfans.trime.data.prefs.AppPrefs
+ import com.osfans.trime.data.theme.ColorManager
+ import com.osfans.trime.data.theme.Theme
+-import com.osfans.trime.ime.broadcast.EnterKeyDisplayDelegate
+ import com.osfans.trime.ime.core.TrimeInputMethodService
+ import com.osfans.trime.ime.popup.PopupDelegate
+ import com.osfans.trime.ime.voice.WaveformView
+@@ -34,16 +33,23 @@ class KeyboardView(
+     context: Context,
+     private val theme: Theme,
+     private val keyboard: Keyboard,
+-    val popup: PopupDelegate,
+-    val service: TrimeInputMethodService,
++    private val host: Host,
+     private val keyboardActionListener: KeyboardActionListener,
+-    private val enterKeyDisplay: EnterKeyDisplayDelegate,
  ) : FrameLayout(context) {
- 
++    interface Host {
++        val popup: PopupDelegate
++        val service: TrimeInputMethodService
++        val labelEnter: String
++    }
++
++    internal val popup get() = host.popup
++    internal val service get() = host.service
+
      private val keys get() = keyboard.keys
 +    internal val typingSequence = GestureFrame.TypingSequence()
- 
+
      internal val labelEnter: String
-         get() = enterKeyDisplay.keyLabel
+-        get() = enterKeyDisplay.keyLabel
++        get() = host.labelEnter
+     internal val keyTextSize = theme.generalStyle.keyTextSize
+     internal val keyLongTextSize = theme.generalStyle.keyLongTextSize.takeIf { it > 0 } ?: keyTextSize
+     internal val symbolTextSize = theme.generalStyle.symbolTextSize.takeIf { it > 0 } ?: keyTextSize
+@@ -107,6 +113,21 @@ class KeyboardView(
+         super.onDraw(canvas)
+     }
+
++    internal fun updateSpellingRow(from: String, to: String): Boolean {
++        fun family(id: String): String? = when (id) {
++            "zrm_17key" -> "s"
++            "zrm_17key_wide" -> "w"
++            "zrm_17key_plain" -> "p"
++            else -> if (id.length == 4 && id[1] == '_' && id[0] in "swp") id.take(1) else null
++        }
++        val group = family(from) ?: return false
++        if (family(to) != group || keyboard.firstPressedKeyIndex != -1) return false
++        val count = keyboard.replaceSpellingRow(theme.presetKeyboards[to] ?: return false)
++        if (count == 0) return false
++        repeat(count) { i -> (getChildAt(i) as KeyView).bindSpellingKey(keys[i]) }
++        return true
++    }
++
+     fun invalidateAllKeys() {
+         children.forEach { it.invalidate() }
+     }
 diff --git a/app/src/main/java/com/osfans/trime/ime/keyboard/KeyboardWindow.kt b/app/src/main/java/com/osfans/trime/ime/keyboard/KeyboardWindow.kt
-index 6bfe452..edbb1e8 100644
+index 6bfe452..ee8faff 100644
 --- a/app/src/main/java/com/osfans/trime/ime/keyboard/KeyboardWindow.kt
 +++ b/app/src/main/java/com/osfans/trime/ime/keyboard/KeyboardWindow.kt
 @@ -5,6 +5,7 @@
  package com.osfans.trime.ime.keyboard
- 
+
  import android.text.InputType
 +import android.view.MotionEvent
  import android.view.View
@@ -1042,10 +2342,30 @@ index 6bfe452..edbb1e8 100644
  import splitties.views.dsl.core.lParams
  import splitties.views.dsl.core.matchParent
  import timber.log.Timber
-@@ -82,8 +82,31 @@ class KeyboardWindow :
- 
+@@ -38,14 +38,17 @@ import timber.log.Timber
+ class KeyboardWindow :
+     BoardWindow.NoBarBoardWindow(),
+     ResidentWindow,
++    KeyboardView.Host,
+     InputBroadcastReceiver {
+-    private val service: TrimeInputMethodService by di.instance()
++    override val service: TrimeInputMethodService by di.instance()
+     private val theme: Theme by di.instance()
+     private val rime: RimeSession by di.instance()
+     private val commonKeyboardActionListener: CommonKeyboardActionListener by di.instance()
+-    private val popup: PopupDelegate by di.instance()
++    override val popup: PopupDelegate by di.instance()
+     private val enterKeyDisplay: EnterKeyDisplayDelegate by di.instance()
+
++    override val labelEnter get() = enterKeyDisplay.keyLabel
++
+     private val cursorCapsMode: Int
+         get() =
+             service.currentInputEditorInfo.run {
+@@ -82,8 +85,31 @@ class KeyboardWindow :
+
      private val keyboardActionListener = commonKeyboardActionListener.listener
- 
+
 +    private var touchingKeys = false
 +    private var pendingKeyboard: String? = null
 +
@@ -1075,17 +2395,57 @@ index 6bfe452..edbb1e8 100644
          attachKeyboard(evalKeyboard(".default"))
          return keyboardView
      }
-@@ -198,6 +221,10 @@ class KeyboardWindow :
+@@ -111,7 +137,7 @@ class KeyboardWindow :
+
+         val config = selectKeyboardConfig(target)
+         val keyboard = currentKeyboard ?: Keyboard(context, theme, config)
+-        val view = currentKeyboardView ?: KeyboardView(context, theme, keyboard, popup, service, keyboardActionListener, enterKeyDisplay)
++        val view = currentKeyboardView ?: KeyboardView(context, theme, keyboard, this, keyboardActionListener)
+
+         if (currentKeyboard == null) {
+             cachedKeyboards[target] = keyboard to view
+@@ -198,8 +224,20 @@ class KeyboardWindow :
      fun switchKeyboard(to: String) {
          val target = evalKeyboard(to)
          ContextCompat.getMainExecutor(service).execute {
+-            if (cachedKeyboards.containsKey(target)) {
+-                if (target == currentKeyboardId) return@execute
 +            if (touchingKeys) {
 +                pendingKeyboard = to
 +                return@execute
 +            }
-             if (cachedKeyboards.containsKey(target)) {
-                 if (target == currentKeyboardId) return@execute
++            if (target == currentKeyboardId) return@execute
++            val current = cachedKeyboards[currentKeyboardId]
++            if (current != null && target !in cachedKeyboards && !rime.run { statusCached }.isAsciiMode &&
++                current.second.updateSpellingRow(currentKeyboardId, target)) {
++                cachedKeyboards.remove(currentKeyboardId)
++                cachedKeyboards[target] = current
++                currentKeyboardId = target
++                lastKeyboardId = target
++                if (current.first.isLock) lastLockKeyboardId = target
++                return@execute
              }
+             detachCurrentView()
+             attachKeyboard(target)
+@@ -223,6 +261,18 @@ class KeyboardWindow :
+         currentKeyboardView?.updateVoiceOverlayAmplitude(amplitude)
+     }
+
++    // An editor can lose focus without receiving a final pointer UP.
++    internal fun cancelTouches() {
++        if (!touchingKeys) return
++        val time = android.os.SystemClock.uptimeMillis()
++        val event = MotionEvent.obtain(time, time, MotionEvent.ACTION_CANCEL, 0f, 0f, 0)
++        try {
++            keyboardView.dispatchTouchEvent(event)
++        } finally {
++            event.recycle()
++        }
++    }
++
+     override fun onStartInput(info: EditorInfo) {
+         val targetKeyboard =
+             when (info.imeOptions and EditorInfo.IME_FLAG_FORCE_ASCII) {
 diff --git a/app/src/main/java/com/osfans/trime/link/AsrkbSpeechClient.kt b/app/src/main/java/com/osfans/trime/link/AsrkbSpeechClient.kt
 index ae0641b..127e55a 100644
 --- a/app/src/main/java/com/osfans/trime/link/AsrkbSpeechClient.kt
@@ -1113,7 +2473,7 @@ index ae0641b..127e55a 100644
 +        voiceDraft = service.currentInputConnection?.let {
 +            VoiceInputDraft(it, targetInputConnection === it && !service.hasInlineComposition())
 +        }
- 
+
          val conn =
              object : ServiceConnection {
 @@ -123,10 +135,13 @@ object AsrkbSpeechClient {
@@ -1171,7 +2531,7 @@ index ae0641b..127e55a 100644
                                              }
 @@ -292,6 +320,7 @@ object AsrkbSpeechClient {
      }
- 
+
      private fun unbind(clearUi: Boolean = true) {
 +        cancelDraft()
          if (clearUi) {
@@ -1179,7 +2539,7 @@ index ae0641b..127e55a 100644
              VoiceOverlayUiBridge.clear()
 @@ -537,6 +566,7 @@ object AsrkbSpeechClient {
      }
- 
+
      internal fun onFinishInput() {
 +        cancelDraft()
          val report = takeCorrectionReport("finish_input")
@@ -1470,7 +2830,7 @@ index 986617c..1dd89d6 100644
 @@ -8,4 +8,17 @@ package com.osfans.trime.ui.main.settings
  import com.osfans.trime.data.prefs.AppPrefs
  import com.osfans.trime.data.prefs.PreferenceDelegateFragment
- 
+
 -class GeneralSettingsFragment : PreferenceDelegateFragment(AppPrefs.defaultInstance().general)
 +class GeneralSettingsFragment : PreferenceDelegateFragment(AppPrefs.defaultInstance().general) {
 +    override fun onPreferenceUiCreated(screen: androidx.preference.PreferenceScreen) {
@@ -1492,7 +2852,7 @@ index 2be5477..d2f5cc8 100644
 +++ b/app/src/main/java/com/osfans/trime/ui/main/settings/ProfileSettingsFragment.kt
 @@ -6,6 +6,11 @@
  package com.osfans.trime.ui.main.settings
- 
+
  import android.net.Uri
 +import android.content.SharedPreferences
 +import com.osfans.trime.worker.CloudSync
@@ -1512,7 +2872,7 @@ index 2be5477..d2f5cc8 100644
  import splitties.resources.drawable
 @@ -54,6 +60,98 @@ import splitties.views.topPadding
  import java.io.File
- 
+
  class ProfileSettingsFragment : PaddingPreferenceFragment() {
 +    private val cloudListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> renderCloud() }
 +
@@ -1651,7 +3011,7 @@ index 2be5477..d2f5cc8 100644
                  addPreference(
 @@ -251,9 +382,16 @@ class ProfileSettingsFragment : PaddingPreferenceFragment() {
      }
- 
+
      override fun onDestroy() {
 +        CloudSync.prefs(requireContext()).unregisterOnSharedPreferenceChangeListener(cloudListener)
          super.onDestroy()
@@ -1676,13 +3036,13 @@ index decf959..472b7f0 100644
  import com.osfans.trime.util.appContext
 -import com.osfans.trime.util.isStorageAvailable
 -import com.osfans.trime.util.requestExternalStoragePermission
- 
+
  enum class SetupPage {
 -    Permissions,
      Enable,
      Select,
      ;
- 
+
      fun getStepText(context: Context) = context.getText(
          when (this) {
 -            Permissions -> R.string.setup__step_one
@@ -1692,7 +3052,7 @@ index decf959..472b7f0 100644
 +            Select -> R.string.setup__step_two
          },
      )
- 
+
      fun getHintText(context: Context) = context.getText(
          when (this) {
 -            Permissions -> R.string.setup__request_permission_hint
@@ -1700,7 +3060,7 @@ index decf959..472b7f0 100644
              Select -> R.string.setup__select_ime_hint
          },
 @@ -35,7 +30,6 @@ enum class SetupPage {
- 
+
      fun getButtonText(context: Context) = context.getText(
          when (this) {
 -            Permissions -> R.string.setup__request_permission
@@ -1708,7 +3068,7 @@ index decf959..472b7f0 100644
              Select -> R.string.setup__select_ime
          },
 @@ -43,14 +37,12 @@ enum class SetupPage {
- 
+
      fun getButtonAction(context: Context) {
          when (this) {
 -            Permissions -> context.requestExternalStoragePermission()
@@ -1716,7 +3076,7 @@ index decf959..472b7f0 100644
              Select -> InputMethodUtils.showImePicker()
          }
      }
- 
+
      fun isDone() = when (this) {
 -        Permissions -> appContext.isStorageAvailable()
          Enable -> InputMethodUtils.checkIsTrimeEnabled()
@@ -1728,7 +3088,7 @@ index 9101cd3..7e69fe9 100644
 +++ b/app/src/main/java/com/osfans/trime/util/Permissions.kt
 @@ -6,45 +6,7 @@
  package com.osfans.trime.util
- 
+
  import android.content.Context
 -import android.os.Environment
 -import com.hjq.permissions.OnPermissionCallback
@@ -1736,7 +3096,7 @@ index 9101cd3..7e69fe9 100644
 -import com.hjq.permissions.XXPermissions
 -import com.osfans.trime.R
 +import com.osfans.trime.data.base.DataManager
- 
+
 -@Suppress("NOTHING_TO_INLINE")
 -inline fun Context.isStorageAvailable(): Boolean = XXPermissions.isGranted(this, Permission.MANAGE_EXTERNAL_STORAGE) &&
 -    Environment.getExternalStorageDirectory().absolutePath.isNotEmpty()
@@ -2165,6 +3525,19 @@ index 0000000..854de07
 +<resources>
 +    <string name="app_name_zrm17">同文17键（说点啥）</string>
 +</resources>
+diff --git a/app/src/typingTest/AndroidManifest.xml b/app/src/typingTest/AndroidManifest.xml
+new file mode 100644
+index 0000000..2b26137
+--- /dev/null
++++ b/app/src/typingTest/AndroidManifest.xml
+@@ -0,0 +1,7 @@
++<manifest xmlns:android="http://schemas.android.com/apk/res/android"
++    xmlns:tools="http://schemas.android.com/tools">
++    <application android:label="ZRM17 typing test" tools:replace="android:label">
++        <activity android:name="android.app.Activity" android:exported="false" />
++        <service android:name="com.osfans.trime.ime.core.TrimeInputMethodService" tools:node="remove" />
++    </application>
++</manifest>
 diff --git a/build.gradle.kts b/build.gradle.kts
 index 412a652..1f07d11 100644
 --- a/build.gradle.kts
@@ -2202,7 +3575,7 @@ index 41aa131..18a74cc 100644
 +++ b/settings.gradle.kts
 @@ -3,8 +3,10 @@
  // SPDX-License-Identifier: GPL-3.0-or-later
- 
+
  pluginManagement {
 -    includeBuild("build-logic")
      repositories {

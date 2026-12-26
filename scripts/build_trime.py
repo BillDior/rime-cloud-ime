@@ -116,7 +116,7 @@ def assets():
 def write_kit(apk: Path) -> Path:
     """Only the signed keyboard and setup instructions belong in the handoff."""
     support = ROOT / "clients/trime-bibi"
-    kit = apk.with_name("trime-zrm17-v13-kit.zip")
+    kit = apk.with_name("trime-zrm17-v14-kit.zip")
     with zipfile.ZipFile(kit, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         archive.write(apk, apk.name)
         archive.write(support / "START.md", "START.md")
@@ -138,9 +138,12 @@ def main():
     checkout()
     assets()
     if not opts.assets_only:
-        subprocess.run([opts.gradle, ":app:assembleDebug", "--max-workers=6"], cwd=SOURCE, check=True)
+        subprocess.run([opts.gradle, ":app:assembleDebug", "-PisolatedTypingTest=false", "--max-workers=6"], cwd=SOURCE, check=True)
         apk, = (SOURCE / "app/build/outputs/apk/debug").glob("*.apk")
-        out = ROOT / "dist/trime-zrm17-v13-arm64.apk"
+        metadata = json.loads((apk.parent / "output-metadata.json").read_text(encoding="utf-8"))
+        if metadata["applicationId"] != "com.osfans.trime.bibi.zrm17" or metadata["elements"][0]["versionCode"] != 20261231:
+            raise ValueError("Unexpected Android application ID or version, refusing to package")
+        out = ROOT / "dist/trime-zrm17-v14-arm64.apk"
         out.parent.mkdir(exist_ok=True)
         shutil.copyfile(apk, out)
         print(out, digest(out))

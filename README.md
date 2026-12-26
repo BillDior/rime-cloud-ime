@@ -8,7 +8,7 @@
 
 | 想做什么 | 从这里开始 |
 | --- | --- |
-| 在 Android 上打字 | 使用来自可信构建者的 ARM64 安装包，按[安装指南](clients/trime-bibi/START.md)启用键盘 |
+| 在 Android 上打字 | [下载 v14 ARM64 APK](https://github.com/BillDior/rime-cloud-ime/releases/download/v14/trime-zrm17-v14-arm64.apk) · [发布说明与校验值](https://github.com/BillDior/rime-cloud-ime/releases/tag/v14) · [安装指南](clients/trime-bibi/START.md) |
 | 自己构建 Android 客户端 | 准备 Python 3.12、Git、JDK 17、Android SDK 36 和 Build Tools 35.0.0，运行 `python scripts/build_trime.py --fetch` |
 | 在其他手机上恢复学习词 | [自建同步服务](deploy/mobile/README.md)，在手机上导入服务器生成的配置，逐台授权 |
 | 在桌面上使用 | 安装小狼毫或鼠须管，按下文生成配置包 |
@@ -34,7 +34,7 @@ python scripts/build_bundle.py --zip
 
 解压对应的 `dist/rime-windows.zip` 或 `dist/rime-macos.zip` 到已备份的 Rime 用户目录，再重新部署。也可检查并使用 [Windows](scripts/install_windows.ps1) 或 [macOS](scripts/install_macos.sh) 安装脚本。普通同文可使用 `dist/rime-android.zip`，定制版的触控处理和内置同步需要编译 APK。
 
-桌面版与手机版使用相同的主词库名，设备仍各自保存学习记录。v13 内置同步目前面向 Android。桌面可独立配置 Rime 的同步目录和文件传输工具，参考 [installation.yaml 示例](rime/desktop/installation.yaml.example)。请传输文本快照，不要跨设备复制运行中的数据库。
+桌面版与手机版使用相同的主词库名，设备仍各自保存学习记录。内置云词库同步目前面向 Android。桌面可独立配置 Rime 的同步目录和文件传输工具，参考 [installation.yaml 示例](rime/desktop/installation.yaml.example)。请传输文本快照，不要跨设备复制运行中的数据库。
 
 如需分类词库，运行下载命令时去掉 `--no-extra-dicts`。可选语法模型使用 `--with-grammar`。导入自己导出的百度词库见 [导入工具](scripts/import_baidu_dict.py)。生成的本地配置包可能包含个人词条，分享前请重新检查。
 
