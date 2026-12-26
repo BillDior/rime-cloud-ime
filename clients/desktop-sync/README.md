@@ -1,4 +1,6 @@
-# 桌面云词库
+# 桌面云词库 · 独立版
+
+Windows x64 用户也可选择[小狼毫托盘集成版](../weasel-cloud/README.md)。迁移时请关闭本工具的自动同步，保留本机配对，避免两套任务同时读写词库。
 
 Windows 小狼毫和 macOS 鼠须管可以与 Android 共用[自托管词库服务](https://github.com/BillDior/rime-cloud-ime/blob/master/deploy/mobile/README.md)。入口随本项目的桌面配置包安装。输入法托盘里的原生「同步」仍只负责 Rime 本地同步。云同步默认关闭，不影响离线打字。
 

@@ -11,7 +11,8 @@
 | 在 Android 上打字 | [下载 v14 ARM64 APK](https://github.com/BillDior/rime-cloud-ime/releases/download/v14/trime-zrm17-v14-arm64.apk) · [发布说明与校验值](https://github.com/BillDior/rime-cloud-ime/releases/tag/v14) · [安装指南](clients/trime-bibi/START.md) |
 | 自己构建 Android 客户端 | 准备 Python 3.12、Git、JDK 17、Android SDK 36 和 Build Tools 35.0.0，运行 `python scripts/build_trime.py --fetch` |
 | 在手机和电脑间同步学习词 | [自建同步服务](deploy/mobile/README.md)，各端导入同一份服务器配置，逐台授权 |
-| 在桌面上使用 | 安装小狼毫或鼠须管，按下文生成配置包。已安装的可直接下载 [Windows x64 云同步](https://github.com/BillDior/rime-cloud-ime/releases/download/desktop-sync-v1.0.0/RimeCloudSync-1.0.0-windows-x64.exe) · [macOS 云同步](https://github.com/BillDior/rime-cloud-ime/releases/download/desktop-sync-v1.0.0/RimeCloudSync-1.0.0-macos.pyz) · [接入说明](clients/desktop-sync/README.md) |
+| 在小狼毫里直接同步 | [Windows x64 托盘集成版](https://github.com/BillDior/rime-cloud-ime/releases/download/weasel-cloud-v1.0.0/WeaselCloud-0.18.0-x64-Setup.exe) · [安装与还原](clients/weasel-cloud/README.md)，需要已安装官方小狼毫 0.18.0 |
+| 在桌面上使用独立同步工具 | [Windows / macOS 独立版](https://github.com/BillDior/rime-cloud-ime/releases/tag/desktop-sync-v1.0.0) · [接入说明](clients/desktop-sync/README.md) |
 | 使用语音 | Android 可选接入独立的「说点啥」应用，长按空格输入。[手机本地模型与测速](clients/trime-bibi/README.md) · [自托管 Qwen3-ASR](services/qwen3-asr/README.md) · [桌面语音](clients/desktop-voice/README.md) |
 
 ## Android
@@ -34,9 +35,9 @@ python scripts/build_bundle.py --zip
 
 解压对应的 `dist/rime-windows.zip` 或 `dist/rime-macos.zip` 到已备份的 Rime 用户目录，再重新部署。也可检查并使用 [Windows](scripts/install_windows.ps1) 或 [macOS](scripts/install_macos.sh) 安装脚本。普通同文可使用 `dist/rime-android.zip`，定制版的触控处理和内置同步需要编译 APK。
 
-两个桌面配置包均内置[云词库设置](clients/desktop-sync/README.md)，默认关闭。部署后打开 Rime 用户目录的 `cloud-sync` 文件夹，在 Windows 双击 `CloudSync.cmd`，macOS 双击 `CloudSync.command`。需要带 Tcl/Tk 的 Python 3.12 或更高版本。导入手机使用的服务器配置，核对并批准电脑的独立指纹，点「立即同步」。收到回执后可开启每 30 分钟一次的空闲同步。
+Windows x64 小狼毫 0.18.0 用户可安装[托盘集成版](clients/weasel-cloud/README.md)。右键小狼毫图标即可设置云词库和立即同步，空闲定时器也在小狼毫进程中运行。已有本项目方案时无须重新部署。迁移前先停用旧工具的自动任务。
 
-已经使用本项目的 `my_rime_ice` 词库时，直接使用[免解压单文件版](https://github.com/BillDior/rime-cloud-ime/releases/tag/desktop-sync-v1.0.0)即可。Windows 版自带运行环境。迁移前先停用其他自动同步工具，详见[迁移和故障排查](clients/desktop-sync/README.md)。请勿跨设备复制运行中的数据库。
+桌面配置包另附[独立同步工具](clients/desktop-sync/README.md)，默认关闭。部署后打开 Rime 用户目录的 `cloud-sync` 文件夹，在 Windows 双击 `CloudSync.cmd`，macOS 双击 `CloudSync.command`。脚本版需带 Tcl/Tk 的 Python 3.12 或更高版本。两种方式均可导入手机使用的服务器配置。一次只启用一套自动同步，请勿跨设备复制运行中的数据库。
 
 如需分类词库，运行下载命令时去掉 `--no-extra-dicts`。可选语法模型使用 `--with-grammar`。导入自己导出的百度词库见 [导入工具](scripts/import_baidu_dict.py)。生成的本地配置包可能包含个人词条，分享前请重新检查。
 

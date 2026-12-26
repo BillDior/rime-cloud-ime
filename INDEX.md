@@ -7,7 +7,8 @@
 | `rime/dicts/my_rime_ice.dict.yaml` | 统一封装词典（`import_tables: [rime_ice, my_custom]`），让三方案共享同一 `my_rime_ice.userdb` |
 | `rime/common/` | 跨平台共享补丁（`rime_ice.custom.yaml`、`double_pinyin.custom.yaml`、`melt_eng.custom.yaml`、`radical_pinyin.custom.yaml`、`custom_phrase_double.txt`、`octagram.yaml`） |
 | `rime/desktop/` | Windows 小狼毫 / macOS 鼠须管专用配置（26 键自然码 + 全拼，严禁启用 17 键） |
-| [clients/desktop-sync/](clients/desktop-sync/README.md) | 桌面包内置云同步设置、设备配对、Rime 原生词库合并、空闲定时任务及旧工具迁移 |
+| [clients/weasel-cloud/](clients/weasel-cloud/README.md)、`scripts/build_weasel.py` | Windows x64 小狼毫托盘原生云同步、安装还原、构建和测试 |
+| [clients/desktop-sync/](clients/desktop-sync/README.md) | Windows 和 macOS 独立同步工具、设备配对、词库合并和空闲定时任务 |
 | `rime/android/` | Trime 专用配置：`zrm_17key.schema.yaml`、`melt_eng_17key.schema.yaml`、`zrm17.trime.yaml`（竖屏 6×3 + 展开态 9 列居中数字区） |
 | `services/rime-hub/` | Python stdlib `ThreadingHTTPServer` 云端词库管理服务（WebDAV `/dav/*` + REST API + Web UI） |
 | `services/voice-asr/` | Python stdlib OpenAI 兼容 SenseVoice-Small ASR 服务（`sherpa-onnx` + `POST /v1/audio/transcriptions`） |
